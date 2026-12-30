@@ -1,0 +1,306 @@
+"""Runtime for generated tool modules. Standard library only. The generator pastes this file at the top of each module."""
+from __future__ import annotations
+import contextlib, datetime, re, time, types, typing, urllib.parse
+from typing import Literal
+
+Path = str
+Secret = str
+Json = object
+
+
+class _Gen:
+    def __class_getitem__(cls, item):
+        return (cls.__name__, item)
+
+
+class Stream(_Gen): ...
+class Result(_Gen): ...
+
+
+class ToolFail(Exception):
+    def __init__(self, kind, message="", status=None):
+        super().__init__(f"{kind}: {message}")
+        self.kind, self.message, self.status = kind, message, status
+
+
+class StoreError(Exception):
+    """Raised by a store binding. `tooldef_kind` becomes the kind of the ToolFail (store, locked, conflict, offline)."""
+    def __init__(self, kind, message=""):
+        super().__init__(message)
+        self.tooldef_kind = kind
+
+
+class Entry:
+    def __init__(self, key, value):
+        self.key, self.value = key, value
+
+
+class Tick:
+    def __init__(self, elapsed):
+        self.elapsed = elapsed
+
+
+class Res:
+    """attempt() result: ok, failed, kind, message, status, value."""
+    def __init__(self, ok, value=None, kind=None, message=None, status=None):
+        self.ok, self.failed, self.value, self.kind, self.message, self.status = ok, not ok, value, kind, message, status
+
+
+_NS = {"str": str, "int": int, "float": float, "bool": bool, "bytes": bytes, "list": list, "dict": dict,
+       "Path": Path, "Secret": Secret, "Json": Json, "Literal": Literal, "Stream": Stream, "Result": Result}
+
+
+class Record:
+    """A record: annotated fields, optional defaults, no methods. Fields are read from the class annotations."""
+    _fields_cache = None
+
+    @classmethod
+    def fields(cls):
+        if cls.__dict__.get("_fields_cache") is None:
+            ns = {**_NS, **globals_of(cls)}
+            out = []
+            for klass in reversed(cls.__mro__):
+                for n, a in klass.__dict__.get("__annotations__", {}).items():
+                    if klass is Record:
+                        continue
+                    # eval is safe here: `a` is an annotation string the generator copied from a checked tool source file
+                    tp = eval(a, ns) if isinstance(a, str) else a
+                    out.append((n, tp, klass.__dict__.get(n, _MISSING)))
+            cls._fields_cache = out
+        return cls._fields_cache
+
+    def __init__(self, **kw):
+        names = set()
+        for n, _tp, d in self.fields():
+            names.add(n)
+            if n in kw:
+                setattr(self, n, kw[n])
+            elif d is _MISSING:
+                raise TypeError(f"{type(self).__name__}: field {n!r} is required")
+            else:
+                import copy
+                setattr(self, n, copy.deepcopy(d))
+        extra = set(kw) - names
+        if extra:
+            raise TypeError(f"{type(self).__name__}: unknown fields {sorted(extra)}")
+
+    def __repr__(self):
+        return f"{type(self).__name__}({', '.join(f'{n}={getattr(self, n)!r}' for n, _t, _d in self.fields())})"
+
+
+_MISSING = object()
+_MODULE_GLOBALS = {}
+
+
+def globals_of(cls):
+    import sys
+    return vars(sys.modules[cls.__module__]) if cls.__module__ in sys.modules else {}
+
+
+def to_json(v):
+    if isinstance(v, Record):
+        return {n: to_json(getattr(v, n)) for n, _t, _d in v.fields()}
+    if isinstance(v, (list, tuple)):
+        return [to_json(x) for x in v]
+    if isinstance(v, dict):
+        return {k: to_json(x) for k, x in v.items()}
+    return v
+
+
+def decode(tp, v, where="reply"):
+    """Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`."""
+    def bad(why):
+        raise ToolFail("protocol", f"{where}: {why}")
+    if tp is Json or tp is object:
+        return v
+    origin = typing.get_origin(tp)
+    if origin is types.UnionType or origin is typing.Union:
+        if v is None and type(None) in typing.get_args(tp):
+            return None
+        inner = [a for a in typing.get_args(tp) if a is not type(None)]
+        return decode(inner[0], v, where)
+    if origin is list:
+        if not isinstance(v, list):
+            bad(f"expected a list, got {type(v).__name__}")
+        return [decode(typing.get_args(tp)[0], x, f"{where}[]") for x in v]
+    if origin is dict:
+        if not isinstance(v, dict):
+            bad(f"expected an object, got {type(v).__name__}")
+        return {k: decode(typing.get_args(tp)[1], x, f"{where}.{k}") for k, x in v.items()}
+    if origin is Literal:
+        if v not in typing.get_args(tp):
+            bad(f"{v!r} is not one of {typing.get_args(tp)}")
+        return v
+    if isinstance(tp, type) and issubclass(tp, Record):
+        if not isinstance(v, dict):
+            bad(f"expected an object for {tp.__name__}, got {type(v).__name__}")
+        kw = {}
+        for n, ftp, d in tp.fields():
+            if n in v:
+                kw[n] = decode(ftp, v[n], f"{where}.{n}")
+            elif d is _MISSING:
+                bad(f"{tp.__name__}.{n} is missing")
+        return tp(**kw)
+    if tp is float and isinstance(v, int) and not isinstance(v, bool):
+        return float(v)
+    if tp is int and isinstance(v, bool):
+        bad("expected int, got bool")
+    if tp in (str, int, float, bool, bytes):
+        if not isinstance(v, tp):
+            bad(f"expected {tp.__name__}, got {type(v).__name__}")
+        return v
+    return v
+
+
+# ---- built-ins of the subset ---------------------------------------------------------------------
+def coalesce(a, b):
+    return a if a is not None else b
+
+
+def unique(xs):
+    seen, out = set(), []
+    for x in xs:
+        if x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+
+def sort_by(xs, field, reverse=False):
+    return sorted(xs, key=lambda r: getattr(r, field), reverse=reverse)      # stable, also for reverse
+
+
+def ints(text):
+    runs = re.findall(r"[0-9]+", text)
+    if any(len(r) > 15 for r in runs):
+        raise ToolFail("value", "a run of more than 15 digits")
+    return [int(r) for r in runs]
+
+
+def pad(n, width):
+    return str(n).zfill(width)
+
+
+def iso_date(days_ago=0):
+    return (datetime.date.today() - datetime.timedelta(days=days_ago)).isoformat()
+
+
+def entries(d):
+    return [Entry(k, v) for k, v in d.items()]
+
+
+def part(data, filename=None, content_type=None):
+    return {"data": data, "filename": filename, "content_type": content_type}
+
+
+def q(v):
+    return urllib.parse.quote(str(v), safe="")
+
+
+def attempt(thunk):
+    try:
+        return Res(True, value=thunk())
+    except ToolFail as e:
+        return Res(False, kind=e.kind, message=e.message, status=e.status)
+
+
+# ---- stores ---------------------------------------------------------------------------------
+class StoreDecl:
+    """What a tool file says about one store: name, value type, default, and the service it is kept per (or None)."""
+    def __init__(self, name, tp, default, per):
+        self.name, self.tp, self.default, self.per = name, tp, default, per
+        self.is_list = typing.get_origin(tp) is list
+
+
+class Bound:
+    """A store declaration joined to the binding the caller gave run(). get, set, and on a list type append."""
+    def __init__(self, decl, binding):
+        self.decl, self.binding = decl, binding
+
+    def _do(self, fn, *args):
+        if self.binding is None:
+            raise ToolFail("store", f"no store binding was given for {self.decl.name!r}")
+        try:
+            return fn(self.decl.name, self.decl.per, *args)
+        except ToolFail:
+            raise
+        except (OSError, ValueError) as e:
+            raise ToolFail("store", f"{self.decl.name}: {e}")
+        except Exception as e:
+            kind = getattr(e, "tooldef_kind", None)
+            if kind:
+                raise ToolFail(kind, f"{self.decl.name}: {e}")
+            raise
+
+    def get(self):
+        raw = self._do(self.binding.get if self.binding else None, self.decl.is_list)
+        import copy
+        return copy.deepcopy(self.decl.default) if raw is None else decode(self.decl.tp, raw, self.decl.name)
+
+    def set(self, value):
+        self._do(self.binding.set if self.binding else None, to_json(value), self.decl.is_list)
+
+    def append(self, item):
+        self._do(self.binding.append if self.binding else None, to_json(item))
+
+
+# ---- context -------------------------------------------------------------------------------------
+class Ctx:
+    def __init__(self, svc, adapters=None, settings=None, errors=None, timeout=10, clock=time.monotonic, sleep=time.sleep,
+                 stores=None):
+        self.svc, self.adapters, self.settings, self.stores = svc, adapters, settings or {}, stores
+        self.errors, self.timeout, self.clock, self.sleep = errors or {}, timeout, clock, sleep
+        self.flags, self.notes = [], []
+
+    def flag(self, kind, message):
+        self.flags.append({"kind": kind, "message": message})
+
+    def note(self, text):
+        self.notes.append(text)
+
+    def store(self, decl):
+        return Bound(decl, self.stores)
+
+    def setting(self, name, default):
+        return self.settings.get(name, default)
+
+    def every(self, interval, timeout):
+        start = self.clock()
+        while True:
+            elapsed = int(self.clock() - start)
+            yield Tick(elapsed)
+            if elapsed >= timeout:
+                return
+            self.sleep(interval)
+
+    def op(self, method, base, path, returns, query=None, json=None, multipart=None, headers=None, timeout=None,
+           unwrap=None, unwrap_optional=False, stream=None, done=None):
+        req = dict(method=method, base=base, path=path, query=query, json=to_json(json), multipart=multipart,
+                   headers=headers, timeout=timeout or self.timeout, stream=stream)
+        try:
+            status, body = self.svc.request(**req)
+        except TimeoutError as e:
+            raise ToolFail("timeout", str(e))
+        except OSError as e:
+            raise ToolFail("unreachable", str(e))
+        if not (200 <= status < 300):
+            raise ToolFail(self.errors.get(status, "http"), f"{method} {path}: HTTP {status}", status)
+        if stream:
+            return self._events(body, returns, done)
+        if returns is bytes:
+            return body
+        if unwrap is not None:
+            keys = (unwrap,) if isinstance(unwrap, str) else tuple(unwrap)
+            hit = next((k for k in keys if isinstance(body, dict) and k in body), None)
+            if hit is not None:
+                body = body[hit]
+            elif not unwrap_optional:
+                raise ToolFail("protocol", f"{path}: none of {keys} in the reply")
+        return decode(returns, body, path)
+
+    def _events(self, events, returns, done):
+        item = returns            # the generator passes the item type of Stream[T]
+        for ev in events:
+            if ev == (done or "[DONE]"):
+                return
+            yield decode(item, ev, "event")

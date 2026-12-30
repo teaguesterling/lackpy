@@ -1,0 +1,229 @@
+"""Stage d: IR -> one runnable Python module per tool (standard library only; the runtime in rt.py is pasted at the top)."""
+import ast, pathlib, sys, itertools, types
+
+from .ir import dict_to_node
+from .source import safe_type
+
+RT = pathlib.Path(__file__).with_name("rt.py").read_text()
+OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
+
+
+def _name(n, ctx=None):
+    return ast.Name(id=n, ctx=ctx or ast.Load())
+
+
+def _call(f, args=(), kws=()):
+    return ast.Call(func=f, args=list(args), keywords=list(kws))
+
+
+def _ctx_attr(*path):
+    n = _name("ctx")
+    for p in path:
+        n = ast.Attribute(value=n, attr=p, ctx=ast.Load())
+    return n
+
+
+class Lower(ast.NodeTransformer):
+    """Rewrite tooldef constructs into plain Python that runs on rt."""
+
+    def __init__(self, kinds):
+        self.kinds = kinds          # name -> kind of every definition in the closure
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        f = node.func
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and self.kinds.get(f.value.id) == "store":
+            f.value = _call(_ctx_attr("store"), [f.value])           # saved.get() -> ctx.store(saved).get()
+            return node
+        if isinstance(f, ast.Name):
+            kind = self.kinds.get(f.id)
+            if kind in ("op", "fn", "tool", "scope"):
+                node.args = [_name("ctx")] + node.args
+            elif kind == "adapter":
+                node.func = _ctx_attr("adapters", f.id)
+            elif f.id == "every":
+                node.func = _ctx_attr("every")
+            elif f.id == "attempt":
+                lam = ast.Lambda(args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]),
+                                 body=node.args[0])
+                node.args = [lam]
+        return node
+
+    def visit_Expr(self, node):
+        self.generic_visit(node)
+        v = node.value
+        if isinstance(v, ast.Call) and isinstance(v.func, ast.Name):
+            n = v.func.id
+            if n == "fail":
+                return ast.Raise(exc=_call(_name("ToolFail"), v.args), cause=None)
+            if n == "flag":
+                return ast.Expr(_call(_ctx_attr("flag"), v.args))
+            if n == "note":
+                return ast.Expr(_call(_ctx_attr("note"), v.args))
+            if n == "emit":
+                return ast.Expr(ast.Yield(value=v.args[0]))
+        return node
+
+    def visit_AnnAssign(self, node):
+        self.generic_visit(node)
+        if node.value is None:
+            return ast.Pass()
+        return ast.Assign(targets=[node.target], value=node.value, lineno=1)
+
+
+def _stmts(dicts, lower):
+    out = []
+    for d in dicts:
+        n = lower.visit(dict_to_node(d))
+        out.append(n)
+    return out
+
+
+def _unparse_all(stmts, indent="    "):
+    mod = ast.fix_missing_locations(ast.Module(stmts or [ast.Pass()], []))
+    return "\n".join(indent + line if line else line for line in ast.unparse(mod).splitlines())
+
+
+def _signature(ir_params, defaults):
+    parts = ["ctx"]
+    for p in ir_params:
+        d = defaults.get(p["name"])
+        if d is None:
+            parts.append(p["name"])
+        elif "setting" in p:
+            parts.append(f"{p['name']}=_UNSET")
+        else:
+            parts.append(f"{p['name']}={ast.unparse(dict_to_node(d))}")
+    return ", ".join(parts)
+
+
+def _prologue(ir_params):
+    return [f"    if {p['name']} is _UNSET:\n        {p['name']} = ctx.setting({p['setting']!r}, {p['default']!r})"
+            for p in ir_params if "setting" in p]
+
+
+def gen_record(d, known):
+    for f in d["fields"]:
+        if not safe_type(f["type"], known):
+            raise ValueError(f"record {d['name']}.{f['name']}: unsafe type {f['type']!r}")
+    lines = [f"class {d['name']}(Record):"]
+    for f in d["fields"]:
+        dflt = f" = {ast.unparse(dict_to_node(f['default']))}" if f["default"] is not None else ""
+        lines.append(f"    {f['name']}: {f['type']}{dflt}")
+    return "\n".join(lines + (["    pass"] if len(lines) == 1 else []))
+
+
+def gen_store(d, known):
+    if not safe_type(d["type"], known):
+        raise ValueError(f"store {d['name']}: unsafe type {d['type']!r}")
+    default = ast.unparse(dict_to_node(d["default"])) if d["default"] is not None else "None"
+    return f"{d['name']} = StoreDecl({d['store']!r}, {d['type']}, {default}, {d['per']!r})"
+
+
+def gen_op(d, lower):
+    qlower = ast.NodeTransformer()
+    path = dict_to_node(d["path_node"])
+    if isinstance(path, ast.JoinedStr):
+        path.values = [ast.FormattedValue(value=_call(_name("q"), [v.value]), conversion=-1) if isinstance(v, ast.FormattedValue) else v
+                       for v in path.values]
+    returns = d["returns"]
+    opts = {k: lower.visit(dict_to_node(v)) for k, v in d["options"].items()}
+    unknown = set(opts) - set(OP_OPTIONS)
+    assert not unknown, f"{d['name']}: unknown op option {unknown}"
+    if returns.startswith("Stream["):
+        returns = returns[len("Stream["):-1]
+        opts.setdefault("stream", ast.Constant("sse"))
+    kws = ", ".join(f"{k}={ast.unparse(v)}" for k, v in opts.items())
+    args = ", ".join(["ctx"] + [p["name"] for p in d["params"]])
+    return (f"def {d['name']}({args}):\n    return ctx.op({d['method']!r}, {d['base']!r}, {ast.unparse(ast.fix_missing_locations(path))}, "
+            f"{returns}{', ' + kws if kws else ''})")
+
+
+def gen_fn(d, lower):
+    body = _stmts(d["body"], lower)
+    return f"def {d['name']}({_signature(d['params'], d['defaults'])}):\n" + "\n".join(_prologue(d["params"]) + [_unparse_all(body)])
+
+
+def gen_scope(d, lower):
+    stmts = _stmts(d["body"], lower)
+    i = next(k for k, s in enumerate(stmts) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+             and getattr(s.value.func, "id", "") == "hold")
+    pre, post = stmts[:i], stmts[i + 1:]
+    head = f"@contextlib.contextmanager\ndef {d['name']}({_signature(d['params'], d['defaults'])}):\n" + "\n".join(_prologue(d["params"]))
+    body = _unparse_all(pre) + "\n    def _after():\n" + _unparse_all(post, "        ") + "\n"
+    tail = ("    try:\n        yield\n    except BaseException:\n"
+            "        try:\n            _after()\n        except ToolFail:\n            pass\n        raise\n"
+            "    else:\n        try:\n            _after()\n        except ToolFail as e:\n            ctx.flag(e.kind, e.message)\n")
+    return head + "\n" + body + tail
+
+
+def generate(t):
+    """tool IR -> source text of a module with run(svc, adapters, settings=None, clock=None, sleep=None, stores=None, **params)."""
+    defs = t["defs"]
+    kinds = {n: d["kind"] for n, d in defs.items()}
+    kinds[t["name"]] = "tool"
+    lower = Lower(kinds)
+    parts = [RT, "\n# ---- generated from tool IR: " + t["name"] + " ----\n_UNSET = object()"]
+    svc = next((d for d in defs.values() if d["kind"] == "service"), None)
+    errors, timeout = {}, 10
+    if svc:
+        kw = {k["arg"]: k["value"] for k in svc["node"]["keywords"]}
+        errors = ast.literal_eval(ast.unparse(dict_to_node(kw["errors"]))) if "errors" in kw else {}
+        timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
+    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}")
+    for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
+        parts.append(gen_record(d, set(defs)))
+    for d in defs.values():
+        if d["kind"] == "store":
+            parts.append(gen_store(d, set(defs)))
+    for d in defs.values():
+        if d["kind"] == "op":
+            parts.append(gen_op(d, lower))
+        elif d["kind"] == "fn":
+            parts.append(gen_fn(d, lower))
+        elif d["kind"] == "scope":
+            parts.append(gen_scope(d, lower))
+    name = t["name"]
+    if t["native"]:
+        parts.append(f"def {name}(ctx, **_):\n    raise ToolFail('native', 'header-only tool: the body is hand-written per target')")
+    else:
+        parts.append(f"def {name}({_signature(t['params'], {})}):\n" + _unparse_all(_stmts(t["body"], lower)))
+    spec = [(p["name"], p["required"], p["default"], p.get("setting")) for p in t["params"]]
+    parts.append(f'''_PARAMS = {spec!r}
+TOOL = {t["name"]!r}
+
+
+def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
+    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
+    kw = {{}}
+    for pname, required, default, setting in _PARAMS:
+        if pname in params:
+            kw[pname] = params.pop(pname)
+        elif setting:
+            kw[pname] = ctx.setting(setting, default)
+        elif required:
+            raise TypeError(f"missing argument {{pname!r}}")
+        else:
+            kw[pname] = default
+    if params:
+        raise TypeError(f"unknown arguments {{sorted(params)}}")
+    try:
+        out = {name}(ctx, **kw)
+        if isinstance(out, types.GeneratorType):
+            out = list(out)
+    except IndexError as e:
+        raise ToolFail("index", str(e))
+    return {{"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}}
+''')
+    return "\n\n".join(parts)
+
+
+_counter = itertools.count()
+
+
+def load_module(src):
+    name = f"_tooldef_gen_{next(_counter)}"
+    m = types.ModuleType(name)
+    sys.modules[name] = m
+    exec(compile(src, f"<{name}>", "exec"), m.__dict__)
+    return m
