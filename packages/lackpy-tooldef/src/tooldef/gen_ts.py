@@ -123,7 +123,8 @@ def _check_names(t, defs):
 
 
 def _js(v):
-    return json.dumps(v, ensure_ascii=False)
+    # U+27E6 and U+27E7 mark TypeScript-only text (_MARK); a tool string must never carry one raw
+    return json.dumps(v, ensure_ascii=False).replace("\u27e6", "\\u27e6").replace("\u27e7", "\\u27e7")
 
 
 # ---- expressions and statements ------------------------------------------------------------------
