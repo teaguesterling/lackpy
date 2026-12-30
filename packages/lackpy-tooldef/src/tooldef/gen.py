@@ -74,7 +74,13 @@ class Lower(ast.NodeTransformer):
 def _stmts(dicts, lower):
     out = []
     for d in dicts:
-        n = lower.visit(dict_to_node(d))
+        raw = dict_to_node(d)
+        for x in ast.walk(raw):
+            if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store) and x.id in RESERVED_NAMES:
+                raise ValueError(f"a body binds {x.id!r}, a Python builtin or a name the generated module uses")
+            if isinstance(x, ast.AnnAssign) and x.value is None:
+                raise ValueError("a body has an annotation without a value")
+        n = lower.visit(raw)
         out.append(n)
     return out
 

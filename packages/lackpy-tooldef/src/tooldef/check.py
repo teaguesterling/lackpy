@@ -157,9 +157,11 @@ class Checker:
             elif d.kind == "store":
                 self.check_store(d)
             elif d.kind == "record":
-                for n, _ty, _v, _m in record_fields(d):
+                for n, ty, _v, _m in record_fields(d):
                     if is_dunder(n):
                         self.add("name", f"{d.name}.{n}: a dunder field name is not allowed", d.node)
+                    if ty is None or not safe_type(str(ty), set(self.defs.defs)):
+                        self.add("field-type", f"{d.name}.{n}: the field type is not a data type or a record", d.node)
                 self.check_record_hints(d)
                 self.check_record_defaults(d)
         return Report(self.diags, self.waived)
@@ -321,10 +323,18 @@ class Checker:
         the service object or the process environment (spec 6.3.2: the language has no environment access)."""
         body = body_of(d.node)
         bound = {n for n, _t, _d, _m in params_of(d.node)} | set(self.defs.defs) | TOOLDEF_NAMES | FREE_BUILTINS
-        bound |= {n.id for st in body for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        stored = {n.id: n for st in body for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        for name, node in stored.items():
+            if name in RESERVED_NAMES:
+                self.add("reserved-bind", f"{name!r} is a Python builtin or a name the generated module uses; a body does not bind it "
+                         "(in generated code it is not shadowed: ctx is a parameter and the rest are module globals)", node)
+        bound |= set(stored) - RESERVED_NAMES
         seen = set()
         for st in body:
             for n in ast.walk(st):
+                if isinstance(n, ast.AnnAssign) and n.value is None and n not in seen:
+                    seen.add(n)
+                    self.add("bare-annotation", "an annotation without a value binds nothing (it is emitted as pass); write a value", n)
                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in bound and n.id not in seen:
                     seen.add(n.id)
                     self.add("free-name", f"{n.id!r} is not a parameter, a local, a definition or a tooldef name", n)
