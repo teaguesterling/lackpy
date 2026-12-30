@@ -1,0 +1,52 @@
+{
+ "name": "chat-stream-a-line-that-is-not-a-record-is-protocol",
+ "file": "chat_stream",
+ "tool": "chat_stream",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": [
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": "Hel"
+       },
+       "done": false
+      },
+      5
+     ]
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": true
+    }
+   }
+  ]
+ }
+}

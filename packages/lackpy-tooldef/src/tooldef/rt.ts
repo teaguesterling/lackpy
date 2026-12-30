@@ -524,7 +524,7 @@ export class Ctx {
       const text = this.errorText !== null && body !== null && typeof body === "object" && !Array.isArray(body) ? body[this.errorText] : null;   // R85.1
       throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? text : `${method} ${path}: HTTP ${reply.status}`, reply.status);
     }
-    if (o.stream) return this.events(body, returns, o.done);
+    if (o.stream) return this.events(body, returns, o.done, o.stream);
     if (returns.k === "bytes") return body;
     if (o.unwrap !== undefined && o.unwrap !== null) {
       const keys = typeof o.unwrap === "string" ? [o.unwrap] : o.unwrap;
@@ -535,9 +535,9 @@ export class Ctx {
     return decode(returns, body, path);
   }
 
-  private async *events(events: any, item: Schema, done: unknown): AsyncGenerator<any> {
+  private async *events(events: any, item: Schema, done: unknown, stream: string): AsyncGenerator<any> {
     for await (const ev of events) {
-      if (eq(ev, done ?? "[DONE]")) return;
+      if (stream !== "ndjson" && eq(ev, done ?? "[DONE]")) return;      // R85.3: an ndjson stream ends when the body ends
       yield decode(item, ev, "event");
     }
   }

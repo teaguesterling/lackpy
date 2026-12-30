@@ -157,3 +157,10 @@ def test_fits_passes_check():
 def test_fail_takes_a_kind_a_message_and_the_keyword_status(call, ok):
     src = f"from tooldef import tool, fail\n@tool\ndef t(x: int) -> int:\n    if x > 0:\n        {call}\n    return x\n"
     assert ("fail-form" not in {d.rule for d in check(load_source(src))}) is ok
+
+
+def test_done_is_for_an_sse_stream_only():
+    head = "from tooldef import service, Record, Stream, post\nsvc = service('s', bases={'a': '/x'})\nclass C(Record):\n    n: int = 0\n"
+    op = head + "@svc.op\ndef s() -> Stream[C]:\n    return post('a', '/x', stream=%s, done='end')\n"
+    assert "op-stream" not in {d.rule for d in check(load_source(op % "'sse'"))}
+    assert "op-stream" in {d.rule for d in check(load_source(op % "'ndjson'"))}

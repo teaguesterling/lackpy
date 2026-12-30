@@ -331,7 +331,7 @@ class Ctx:
             text = body.get(self.error_text) if self.error_text and isinstance(body, dict) else None     # R85.1
             raise ToolFail(self.errors.get(status, "http"), text if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
         if stream:
-            return self._events(body, returns, done)
+            return self._events(body, returns, done, stream)
         if returns is bytes:
             return body
         if unwrap is not None:
@@ -343,9 +343,9 @@ class Ctx:
                 raise ToolFail("protocol", f"{path}: none of {keys} in the reply")
         return decode(returns, body, path)
 
-    def _events(self, events, returns, done):
+    def _events(self, events, returns, done, stream="sse"):
         item = returns            # the generator passes the item type of Stream[T]
         for ev in events:
-            if ev == (done or "[DONE]"):
+            if stream != "ndjson" and ev == (done or "[DONE]"):      # R85.3: an ndjson stream ends when the body ends
                 return
             yield decode(item, ev, "event")

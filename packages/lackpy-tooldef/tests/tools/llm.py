@@ -1,4 +1,4 @@
-from tooldef import service, Record, Json, get, post, delete
+from tooldef import service, Record, Json, Stream, get, post, delete
 
 # A local model server with an Ollama-style HTTP API: no auth, one base, JSON in and out.
 llm = service(
@@ -83,6 +83,10 @@ def show_op(name: str) -> Shown:
 @llm.op(effect="infer")
 def chat_op(body: ChatBody) -> ChatDone:
     return post("api", "/chat", json=body, timeout=300)
+
+@llm.op(effect="infer")
+def chat_stream_op(body: ChatBody) -> Stream[ChatDone]:
+    return post("api", "/chat", json=body, timeout=300, stream="ndjson")
 
 @llm.op(effect="infer")
 def embed_op(model: str, texts: list[str]) -> Embedded:

@@ -31,7 +31,7 @@ ALLOWED_EXPR = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.A
                 ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.IfExp, ast.Call, ast.List, ast.ListComp, ast.Tuple,
                 ast.keyword, ast.comprehension, ast.withitem, ast.expr_context, ast.operator, ast.boolop,
                 ast.unaryop, ast.cmpop)
-STREAM_KINDS = {"sse"}                       # the named values of stream= (R85.3 adds "ndjson")
+STREAM_KINDS = {"sse", "ndjson"}             # the named values of stream= (R85.3)
 STR_METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
 BOOLISH = Ty("name", "bool")
 INT, STR, FLOAT = Ty("name", "int"), Ty("name", "str"), Ty("name", "float")
@@ -187,6 +187,9 @@ class Checker:
             literal_value(call.args[0])
         except ValueError:
             self.add("op-expr", "the base of an op call is a literal", call.args[0])
+        kinds = {k.arg: k.value for k in call.keywords}
+        if "done" in kinds and isinstance(kinds.get("stream"), ast.Constant) and kinds["stream"].value == "ndjson":
+            self.add("op-stream", 'done= is for stream="sse" only', kinds["done"])
         for k in call.keywords:
             if k.arg is None:
                 self.add("op-expr", "star arguments are not allowed", k.value)

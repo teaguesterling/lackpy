@@ -542,7 +542,7 @@ export class Ctx {
             throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? text : `${method} ${path}: HTTP ${reply.status}`, reply.status);
         }
         if (o.stream)
-            return this.events(body, returns, o.done);
+            return this.events(body, returns, o.done, o.stream);
         if (returns.k === "bytes")
             return body;
         if (o.unwrap !== undefined && o.unwrap !== null) {
@@ -555,10 +555,10 @@ export class Ctx {
         }
         return decode(returns, body, path);
     }
-    async *events(events, item, done) {
+    async *events(events, item, done, stream) {
         for await (const ev of events) {
-            if (eq(ev, done ?? "[DONE]"))
-                return;
+            if (stream !== "ndjson" && eq(ev, done ?? "[DONE]"))
+                return; // R85.3: an ndjson stream ends when the body ends
             yield decode(item, ev, "event");
         }
     }
