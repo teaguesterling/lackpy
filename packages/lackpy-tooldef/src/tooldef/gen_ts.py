@@ -32,7 +32,7 @@ TS_PRIMS = {"str": "string", "int": "number", "float": "number", "bool": "boolea
 BUILTINS = {"len": ("len", ("x",)), "str": ("str", ("x",)), "int": ("int", ("x",)), "float": ("float", ("x",)), "bool": ("bool", ("x",)),
             "any": ("any", ("x",)), "all": ("all", ("x",)), "min": ("min", None), "max": ("max", None), "sum": ("sum", ("x",)),
             "unique": ("unique", ("xs",)), "sort_by": ("sort_by", ("xs", "field", "reverse")), "ints": ("ints", ("text",)),
-            "pad": ("pad", ("n", "width")), "enumerate": ("enumerate", ("xs",)), "entries": ("entries", ("d",)), "json_int": ("json_int", ("v",)),
+            "pad": ("pad", ("n", "width")), "enumerate": ("enumerate", ("xs",)), "entries": ("entries", ("d",)), "json_int": ("json_int", ("v",)), "sqrt": ("sqrt", ("x",)),
             "coalesce": ("coalesce", ("a", "b")), "abs": ("abs", ("x",)), "round": ("round", ("x", "digits")),
             "range": ("range", None), "sorted": ("sorted", ("xs", "reverse")), "zip": ("zip", None), "list": ("list", ("x",)),
             "tuple": ("list", ("x",)), "part": ("part", ("data", "filename", "content_type"))}
@@ -224,7 +224,7 @@ class Emit:
 
     def ex_BinOp(self, e):
         a, b = self.ex(e.left), self.ex(e.right)
-        f = {ast.Add: "add", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod"}.get(type(e.op))
+        f = {ast.Add: "add", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod", ast.Div: "div"}.get(type(e.op))
         if f:
             return f"rt.{f}({a}, {b})"
         if isinstance(e.op, ast.Sub):

@@ -3,7 +3,7 @@ import ast, pathlib
 from dataclasses import dataclass, field
 
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
-                 "iso_date", "enumerate", "entries", "coalesce", "json_int"}
+                 "iso_date", "enumerate", "entries", "coalesce", "json_int", "sqrt"}
 STMT_FUNCS = {"fail", "flag", "note", "emit"}          # statement-level forms
 SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL

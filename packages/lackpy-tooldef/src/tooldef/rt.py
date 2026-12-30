@@ -1,6 +1,6 @@
 """Runtime for generated tool modules. Standard library only. The generator pastes this file at the top of each module."""
 from __future__ import annotations
-import contextlib, datetime, re, time, types, typing, urllib.parse
+import contextlib, datetime, math, re, time, types, typing, urllib.parse
 from typing import Literal
 
 Path = str
@@ -229,6 +229,8 @@ def q(v):
 def _chk(r):
     if type(r) is int and abs(r) > 2 ** 53:
         raise RangeFail(f"{r} is beyond 2**53")
+    if type(r) is float and not math.isfinite(r):                    # R85.7
+        raise RangeFail(f"the result {r} is not finite")
     return r
 
 
@@ -250,6 +252,17 @@ def _floordiv(a, b):
 
 def _mod(a, b):
     return _chk(a % b)
+
+
+def _div(a, b):
+    return _chk(a / b)
+
+
+def sqrt(x):
+    """R85.7: the square root, as a float. A negative number fails with kind value."""
+    if x < 0:
+        raise RangeFail(f"sqrt of a negative number: {x}")
+    return _chk(math.sqrt(x))
 
 
 def _sum(xs):

@@ -1,0 +1,16 @@
+{
+ "name": "arith-square-root-of-a-negative-fails-value",
+ "file": "arith",
+ "tool": "root",
+ "params": {
+  "x": -1.0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "value"
+  },
+  "log": []
+ }
+}

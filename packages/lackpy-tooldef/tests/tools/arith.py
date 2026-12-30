@@ -1,4 +1,4 @@
-from tooldef import tool
+from tooldef import tool, sqrt
 
 @tool
 def quotient(a: int, b: int) -> int:
@@ -29,3 +29,18 @@ def times(a: int, b: int) -> int:
 def total(xs: list[int]) -> int:
     """The sum of a list."""
     return sum(xs)
+
+@tool
+def ratio(a: int, b: int) -> float:
+    """a / b as a float."""
+    return a / b
+
+@tool
+def root(x: float) -> float:
+    """The square root."""
+    return sqrt(x)
+
+@tool
+def squared(x: float) -> float:
+    """x * x; a result that is not finite fails."""
+    return x * x

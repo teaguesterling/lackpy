@@ -75,6 +75,8 @@ export declare function contains(c: any, x: any): boolean;
 export declare function repr(v: any): string;
 export declare function str(v: any): string;
 export declare function len(x: any): number;
+export declare function div(a: number, b: number): number;
+export declare function sqrt(x: number): number;
 export declare function add(a: any, b: any): any;
 export declare function minus(a: number, b: number): number;
 export declare function mul(a: any, b: any): any;

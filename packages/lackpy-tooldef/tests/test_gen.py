@@ -23,4 +23,4 @@ def test_generated_module_uses_the_standard_library_only():
             mods |= {a.name.split(".")[0] for a in n.names}
         if isinstance(n, ast.ImportFrom):
             mods.add(n.module.split(".")[0])
-    assert mods <= {"__future__", "contextlib", "datetime", "re", "time", "types", "typing", "urllib", "copy", "sys"}
+    assert mods <= {"__future__", "contextlib", "datetime", "re", "time", "types", "typing", "urllib", "copy", "sys", "math"}

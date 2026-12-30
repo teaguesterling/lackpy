@@ -1,0 +1,14 @@
+{
+ "name": "arith-square-root",
+ "file": "arith",
+ "tool": "root",
+ "params": {
+  "x": 2.0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 1.4142135623730951,
+  "log": []
+ }
+}

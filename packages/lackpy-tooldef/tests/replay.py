@@ -140,6 +140,19 @@ def replay(ex, m=None, direct=False):
     return out
 
 
+def same(a, b, rel=1e-9):
+    """Equal as JSON, except that two numbers that are not both whole compare with a relative tolerance (R85.7)."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b or abs(a - b) <= rel * max(abs(a), abs(b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k], rel) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same(x, y, rel) for x, y in zip(a, b))
+    return a == b
+
+
 def check(ex, got):
     """Compare a replay result with the example's expectation. Only the keys the example names are compared.
     A fail compares its kind, and its status and message when the example gives them."""
@@ -153,7 +166,7 @@ def check(ex, got):
                 for fk, fv in v.items():
                     if f.get(fk) != fv:
                         errs.append(f"fail.{fk}: want {fv!r}, got {f.get(fk)!r}")
-        elif got.get(k) != v:
+        elif not same(got.get(k), v):
             errs.append(f"{k}: want {v!r}, got {got.get(k)!r}")
     if "json" in want and "fail" in got:
         errs.append(f"expected a result, got fail {got['fail']}")

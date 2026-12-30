@@ -35,7 +35,7 @@ class _Rewrite(ast.NodeTransformer):
     """R77: quote the values of an op's f-string path. R80: an int result of + - * // % stays in the safe range."""
     def visit_BinOp(self, node):
         self.generic_visit(node)
-        name = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod"}.get(type(node.op))
+        name = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod", ast.Div: "div"}.get(type(node.op))
         return ast.copy_location(ast.Call(func=ast.Name(f"_tooldef_{name}", ast.Load()), args=[node.left, node.right], keywords=[]),
                                  node) if name else node
 
@@ -70,7 +70,7 @@ def _exec(path, name, loaded, order):
     m = types.ModuleType(f"_tooldef_direct_{name}")
     m.__dict__.update(__builtins__={**vars(builtins), "__import__": imp, "sum": rt._sum}, _tooldef_q=rt.q, __tooldef__=loaded,
                       _tooldef_add=rt._add, _tooldef_sub=rt._sub, _tooldef_mul=rt._mul, _tooldef_floordiv=rt._floordiv,
-                      _tooldef_mod=rt._mod)
+                      _tooldef_mod=rt._mod, _tooldef_div=rt._div)
     tree = ast.fix_missing_locations(_Rewrite().visit(tree))
     exec(compile(tree, str(path), "exec", dont_inherit=True), m.__dict__)
     loaded[name] = m

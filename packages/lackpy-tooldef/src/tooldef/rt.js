@@ -150,6 +150,21 @@ function exact(r) {
         throw new PyValueError(`${r} is beyond 2**53`);
     return Number(r);
 }
+const fin = (r) => {
+    if (!Number.isFinite(r))
+        throw new PyValueError(`the result ${r} is not finite`);
+    return r;
+};
+export function div(a, b) {
+    if (b === 0)
+        throw new PyValueError("division by zero");
+    return fin(a / b);
+}
+export function sqrt(x) {
+    if (x < 0)
+        throw new PyValueError(`sqrt of a negative number: ${x}`);
+    return fin(Math.sqrt(x));
+}
 export function add(a, b) {
     if (Array.isArray(a) && Array.isArray(b))
         return a.concat(b);
@@ -158,17 +173,17 @@ export function add(a, b) {
     if (isInt(a, b))
         return exact(BigInt(a) + BigInt(b));
     if (typeof a === "number" && typeof b === "number")
-        return a + b;
+        return fin(a + b);
     throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
 }
 export function minus(a, b) {
-    return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : a - b;
+    return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : fin(a - b);
 }
 export function mul(a, b) {
     if (isInt(a, b))
         return exact(BigInt(a) * BigInt(b));
     if (typeof a === "number" && typeof b === "number")
-        return a * b;
+        return fin(a * b);
     const [s, n] = typeof b === "number" ? [a, b] : [b, a];
     if (typeof n === "number" && typeof s === "string")
         return n > 0 ? s.repeat(n) : "";
@@ -284,7 +299,7 @@ export function max(...xs) {
 export function sum(xs) {
     if (xs.every((x) => isInt(x, 0)))
         return exact(xs.reduce((a, b) => a + BigInt(b), 0n));
-    return xs.reduce((a, b) => a + b, 0);
+    return fin(xs.reduce((a, b) => a + b, 0));
 }
 export const any = (xs) => xs.some(T);
 export const all = (xs) => xs.every(T);

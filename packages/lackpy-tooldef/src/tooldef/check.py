@@ -395,8 +395,8 @@ class Checker:
     def subset_node(self, n, d):
         if type(n) in REFUSED_NODES:
             self.add("refused", f"{REFUSED_NODES[type(n)]} is refused by the subset", n)
-        elif isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Div, ast.Pow, ast.BitOr, ast.BitAnd)) and not isinstance(n.op, ast.BitOr):
-            self.add("refused", "operator not in the subset (/ is refused: use //)", n)
+        elif isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Pow, ast.BitAnd)):
+            self.add("refused", "operator not in the subset (R85.7: / gives a float; ** and & are refused)", n)
         elif isinstance(n, ast.Call):
             f = n.func
             if store_call(self.defs, n):
@@ -541,7 +541,8 @@ class Checker:
         if isinstance(e, ast.JoinedStr):
             for v in e.values:
                 if isinstance(v, ast.FormattedValue):
-                    self.ex(v.value, narrow)
+                    if self.ex(v.value, narrow) == FLOAT:
+                        self.add("float", "a float is refused in an f-string (7.2.2, R85.7): the targets print it differently", v)
             return STR
         if isinstance(e, ast.Attribute):
             base = self.ex(e.value, narrow)
@@ -554,7 +555,8 @@ class Checker:
             return self.attr_type(base, e, bk, narrow, quiet)
         if isinstance(e, ast.Subscript):
             base = self.ex(e.value, narrow)
-            self.ex(e.slice, narrow)
+            if self.ex(e.slice, narrow) == FLOAT:
+                self.add("float", "a float is refused as an index (R85.7)", e)
             if base is not None and base.kind == "opt":
                 self.add("optional-access", f"{ast.unparse(e.value)} is {base}; test `is not None` before indexing", e)
                 base = base.arg
@@ -583,6 +585,8 @@ class Checker:
         if isinstance(e, ast.BinOp):
             l = self.ex(e.left, narrow)
             r = self.ex(e.right, narrow)
+            if isinstance(e.op, ast.Div):
+                return FLOAT
             if l is not None and l.kind == "list":
                 return l
             return l if l is not None else r
@@ -681,7 +685,12 @@ class Checker:
             d = self.defs.get(a.id) if isinstance(a, ast.Name) else None
             it = parse_type(d.node.returns)[0] if d is not None and d.kind in ("op", "fn", "tool", "adapter") else None
             return Ty("result", it)
-        if name in ("len", "sum", "int"):
+        if name == "sum":
+            a = argt[0] if argt else None
+            return a.arg if a is not None and a.kind == "list" and a.arg == FLOAT else INT
+        if name == "sqrt":
+            return FLOAT
+        if name in ("len", "int"):
             return INT
         if name in ("str", "pad", "iso_date"):
             return STR

@@ -31,7 +31,7 @@ class Lower(ast.NodeTransformer):
 
     def visit_BinOp(self, node):
         self.generic_visit(node)
-        name = {ast.Add: "_add", ast.Sub: "_sub", ast.Mult: "_mul", ast.FloorDiv: "_floordiv", ast.Mod: "_mod"}.get(type(node.op))
+        name = {ast.Add: "_add", ast.Sub: "_sub", ast.Mult: "_mul", ast.FloorDiv: "_floordiv", ast.Mod: "_mod", ast.Div: "_div"}.get(type(node.op))
         return _call(_name(name), [node.left, node.right]) if name else node
 
     def visit_Call(self, node):

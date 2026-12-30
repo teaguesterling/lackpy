@@ -166,19 +166,31 @@ function exact(r: bigint): number {
   if (r > LIM || r < -LIM) throw new PyValueError(`${r} is beyond 2**53`);
   return Number(r);
 }
+const fin = (r: number): number => {                       // R85.7: a float result that is not finite fails
+  if (!Number.isFinite(r)) throw new PyValueError(`the result ${r} is not finite`);
+  return r;
+};
+export function div(a: number, b: number): number {         // R85.7: a float
+  if (b === 0) throw new PyValueError("division by zero");
+  return fin(a / b);
+}
+export function sqrt(x: number): number {
+  if (x < 0) throw new PyValueError(`sqrt of a negative number: ${x}`);
+  return fin(Math.sqrt(x));
+}
 export function add(a: any, b: any): any {
   if (Array.isArray(a) && Array.isArray(b)) return a.concat(b);
   if (typeof a === "string" && typeof b === "string") return a + b;
   if (isInt(a, b)) return exact(BigInt(a) + BigInt(b));
-  if (typeof a === "number" && typeof b === "number") return a + b;
+  if (typeof a === "number" && typeof b === "number") return fin(a + b);
   throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
 }
 export function minus(a: number, b: number): number {
-  return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : a - b;
+  return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : fin(a - b);
 }
 export function mul(a: any, b: any): any {
   if (isInt(a, b)) return exact(BigInt(a) * BigInt(b));
-  if (typeof a === "number" && typeof b === "number") return a * b;
+  if (typeof a === "number" && typeof b === "number") return fin(a * b);
   const [s, n] = typeof b === "number" ? [a, b] : [b, a];
   if (typeof n === "number" && typeof s === "string") return n > 0 ? s.repeat(n) : "";
   if (typeof n === "number" && Array.isArray(s)) return Array.from({ length: Math.max(0, n) }, () => s).flat();
@@ -291,7 +303,7 @@ export function max(...xs: any[]): any {
 }
 export function sum(xs: number[]): number {
   if (xs.every((x) => isInt(x, 0))) return exact(xs.reduce((a, b) => a + BigInt(b), 0n));
-  return xs.reduce((a, b) => a + b, 0);
+  return fin(xs.reduce((a, b) => a + b, 0));
 }
 export const any = (xs: any[]): boolean => xs.some(T);
 export const all = (xs: any[]): boolean => xs.every(T);
