@@ -125,7 +125,7 @@ def gen_store(d, known):
     if not safe_type(d["type"], known):
         raise ValueError(f"store {d['name']}: unsafe type {d['type']!r}")
     default = repr(literal_value(dict_to_node(d["default"]))) if d["default"] is not None else "None"
-    return f"{d['name']} = StoreDecl({d['store']!r}, {d['type']}, {default}, {d['per']!r})"
+    return f"{d['name']} = StoreDecl({d['store']!r}, {d['type']}, {default}, {d['per']!r}, {d['best_effort']!r})"
 
 
 def gen_op(d, lower, known):
