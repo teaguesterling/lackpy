@@ -99,7 +99,7 @@ def def_ir(defs, d):
     if d.kind == "store":
         i = store_info(d)
         return {"kind": "store", "name": d.name, "store": i["name"], "type": str(i["ty"]), "per": i["per"],
-                "default": node_to_dict(i["default"]) if i["default"] is not None else None}
+                "best_effort": i["best_effort"], "default": node_to_dict(i["default"]) if i["default"] is not None else None}
     if d.kind == "service":
         return {"kind": "service", "name": d.name, "node": node_to_dict(d.node.value)}
     if d.kind == "op":
@@ -206,7 +206,7 @@ def state_of(defs, names):
     for var, ops in out.items():
         i = store_info(defs.get(var))
         res.append({"name": i["name"], "var": var, "type": str(i["ty"]), "per": i["per"],
-                    "default": _lit(i["default"]) if i["default"] is not None else None, "ops": sorted(ops)})
+                    "best_effort": i["best_effort"], "default": _lit(i["default"]) if i["default"] is not None else None, "ops": sorted(ops)})
     return res
 
 

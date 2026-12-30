@@ -97,7 +97,7 @@ def test_effect_follows_the_store_ops():
 
 def test_ir_lists_state_and_closure_holds_the_store_and_its_record():
     t = ir_of("@tool\ndef t() -> int:\n    rows.append(Row(n=1))\n    return len(rows.get())\n")
-    assert t["state"] == [{"name": "rows", "var": "rows", "type": "list[Row]", "per": None, "default": [], "ops": ["append", "get"]}]
+    assert t["state"] == [{"name": "rows", "var": "rows", "type": "list[Row]", "per": None, "best_effort": False, "default": [], "ops": ["append", "get"]}]
     assert t["defs"]["rows"]["kind"] == "store" and t["defs"]["Row"]["kind"] == "record"
     json.dumps(t)
 
@@ -108,8 +108,8 @@ def rec(name, tool=None):
 
 
 def test_describe_lists_state_for_state_and_load_and_nothing_for_the_rest():
-    assert rec("state")["state"] == [{"name": "saved-models", "type": "list[str]", "per": "dev", "default": [], "ops": ["get", "set"]}]
-    assert rec("load")["state"] == [{"name": "changes", "type": "list[Change]", "per": None, "default": [], "ops": ["append"]}]
+    assert rec("state")["state"] == [{"name": "saved-models", "type": "list[str]", "per": "dev", "best_effort": False, "default": [], "ops": ["get", "set"]}]
+    assert rec("load")["state"] == [{"name": "changes", "type": "list[Change]", "per": None, "best_effort": False, "default": [], "ops": ["append"]}]
     assert rec("fits")["state"] == []
     assert rec("state")["effect"] == "control" and rec("load")["effect"] == "control"
 

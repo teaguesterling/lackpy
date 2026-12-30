@@ -38,7 +38,6 @@ def test_floor_division_by_zero_is_a_tool_failure_not_a_raw_exception():
     assert e.value.kind == "value"          # R79
 
 
-@pytest.mark.xfail(strict=True, reason="4.3: logic cannot read inside Json; the checker accepts .attr and [key] on it")
 def test_reading_inside_json_is_refused():
     assert rules("@tool\ndef t(text: str) -> int:\n    return ask(text).info.size\n") != set()
     assert rules("@tool\ndef t(text: str) -> int:\n    return ask(text).info['size']\n") != set()

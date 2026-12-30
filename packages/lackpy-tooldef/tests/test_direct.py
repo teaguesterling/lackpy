@@ -166,3 +166,78 @@ def t(k: str, other: str) -> Out:
     return Out(n=r.value.n)
 ''')
     return p
+
+
+# ---- rules from the merged language: best_effort, sealed, the reserved kinds, an opaque Json -----------------------
+STORE_HEAD = '''from tooldef import tool, store, Json
+log = store("log", list[str], default=[], best_effort=True)
+saved = store("saved", list[str], default=[], best_effort=True)
+plain = store("plain", list[str], default=[])
+'''
+
+
+class Down:
+    """A store binding whose writes fail with a chosen kind."""
+    def __init__(self, kind="offline", fail_get=False):
+        self.kind, self.fail_get = kind, fail_get
+
+    def get(self, name, per, is_list):
+        if self.fail_get:
+            raise rt.StoreError(self.kind, "down")
+        return None
+
+    def set(self, name, per, value, is_list):
+        raise rt.StoreError(self.kind, "down")
+
+    def append(self, name, per, item):
+        raise rt.StoreError(self.kind, "down")
+
+
+def store_tool(tmp_path, body):
+    p = tmp_path / "s.py"
+    p.write_text(STORE_HEAD + body)
+    return direct.load(p)
+
+
+def test_best_effort_a_failed_append_is_a_note_and_the_tool_continues(tmp_path):
+    m = store_tool(tmp_path, '@tool\ndef t() -> int:\n    log.append("x")\n    return 7\n')
+    out = direct.run(m.t, FakeSvc({}), stores=Down("offline"))
+    assert out["value"] == 7 and len(out["notes"]) == 1 and "log" in out["notes"][0] and "offline" in out["notes"][0]
+
+
+def test_best_effort_a_failed_set_or_get_always_fails(tmp_path):
+    m = store_tool(tmp_path, '@tool\ndef t() -> list[str]:\n    saved.set(["a"])\n    return saved.get()\n')
+    with pytest.raises(direct.ToolFail) as e:
+        direct.run(m.t, FakeSvc({}), stores=Down("offline"))
+    assert e.value.kind == "offline"
+
+
+def test_best_effort_without_it_a_failed_append_fails(tmp_path):
+    m = store_tool(tmp_path, '@tool\ndef t() -> int:\n    plain.append("x")\n    return 7\n')
+    with pytest.raises(direct.ToolFail):
+        direct.run(m.t, FakeSvc({}), stores=Down("offline"))
+
+
+def test_best_effort_append_with_no_binding_is_a_note(tmp_path):
+    m = store_tool(tmp_path, '@tool\ndef t() -> int:\n    log.append("x")\n    return 1\n')
+    out = direct.run(m.t, FakeSvc({}))
+    assert out["value"] == 1 and len(out["notes"]) == 1
+
+
+def test_a_store_binding_may_raise_sealed(tmp_path):
+    m = store_tool(tmp_path, '@tool\ndef t() -> list[str]:\n    return plain.get()\n')
+    with pytest.raises(direct.ToolFail) as e:
+        direct.run(m.t, FakeSvc({}), stores=Down("sealed", fail_get=True))
+    assert e.value.kind == "sealed"
+
+
+def test_the_direct_run_refuses_a_reserved_kind_in_a_service_map_and_an_opaque_json(tmp_path):
+    p = tmp_path / "r.py"
+    p.write_text(HEAD.replace("{404: \"gone\"}", "{404: \"timeout\"}") + '@tool\ndef t(k: str) -> Out:\n    """x"""\n    return read(k)\n')
+    with pytest.raises(direct.CheckFailed) as e:
+        direct.load(p)
+    assert any(d.rule == "reserved-kind" for d in e.value.diagnostics)
+    p.write_text("from tooldef import tool, Json\n@tool\ndef t(j: Json) -> str:\n    return j.name\n")
+    with pytest.raises(direct.CheckFailed) as e:
+        direct.load(p)
+    assert any(d.rule == "json-opaque" for d in e.value.diagnostics)
