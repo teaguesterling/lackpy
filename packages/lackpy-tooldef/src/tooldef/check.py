@@ -9,7 +9,7 @@ from lackpy.lang import validate
 
 from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
-                     STORE_OPS, safe_type)
+                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES)
 
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
@@ -137,6 +137,8 @@ class Checker:
             self.diags.append(Diagnostic("import", msg, line, "module"))
         for d in self.defs.defs.values():
             self.where = d.name
+            if d.name in RESERVED_NAMES:
+                self.add("name", f"{d.name!r} is a Python builtin or a name the generated module uses; choose another name", d.node)
             if d.kind == "op":
                 self.check_op(d)
             elif d.kind in ("tool", "fn", "scope"):
@@ -145,6 +147,7 @@ class Checker:
                 self.check_store(d)
             elif d.kind == "record":
                 self.check_record_hints(d)
+                self.check_record_defaults(d)
         return Report(self.diags, self.waived)
 
     # -- ops: exactly one return of get/post/put/delete
@@ -153,6 +156,41 @@ class Checker:
         ok = len(body) == 1 and isinstance(body[0], ast.Return) and callee(body[0].value) in ("get", "post", "put", "delete")
         if not ok:
             self.add("op-shape", "an op body is exactly one return of get, post, put or delete", d.node)
+            return
+        call, names = body[0].value, {n for n, _t, _d, _m in params_of(d.node)}
+        if len(call.args) != 2:
+            self.add("op-shape", "an op call is get(base, path, ...): two positional arguments", d.node)
+            return
+        if not safe_type(ast.unparse(d.node.returns) if d.node.returns is not None else "", set(self.defs.defs)):
+            self.add("op-type", f"the op return type {ast.unparse(d.node.returns) if d.node.returns is not None else None!r} is not a data type or a record", d.node)
+        for e in [*call.args[1:], *(k.value for k in call.keywords)]:
+            why = unsafe_op_expr(e, names)
+            if why:
+                self.add("op-expr", why, e)
+        try:
+            literal_value(call.args[0])
+        except ValueError:
+            self.add("op-expr", "the base of an op call is a literal", call.args[0])
+        for k in call.keywords:
+            if k.arg is None:
+                self.add("op-expr", "star arguments are not allowed", k.value)
+
+    def check_default_literals(self, d):
+        for name, _ty, default, _m in params_of(d.node):
+            if default is None or (isinstance(default, ast.Call) and callee(default) == "setting"):
+                continue
+            try:
+                literal_value(default)
+            except ValueError:
+                self.add("default", f"{name}: a parameter default is a literal", d.node)
+
+    def check_record_defaults(self, d):
+        for n, _ty, v, _m in record_fields(d):
+            if v is not None:
+                try:
+                    literal_value(v)
+                except ValueError:
+                    self.add("default", f"{d.name}.{n}: a field default is a literal", d.node)
 
     # -- stores: store(name, T, default=, per=)
     def check_store(self, d):
@@ -238,6 +276,7 @@ class Checker:
     def check_function(self, d):
         fn = d.node
         self.check_settings(d)
+        self.check_default_literals(d)
         if d.kind == "tool":
             self.check_columns(d)
         self.lackpy_tier(d)

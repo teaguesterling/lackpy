@@ -1,6 +1,7 @@
 """Stage b: IR. One JSON-able dict per tool: header, computed effect, calls, body, and the closure of definitions it needs."""
 import ast
 
+from .check import check_report
 from .source import (Defs, EFFECT_ORDER, body_of, callee, calls_in, docstring, effect_of, op_effect, params_of,
                      parse_type, record_fields, store_call, store_info, TOOLDEF_NAMES)
 
@@ -220,7 +221,9 @@ def build_tool_ir(defs: Defs, name):
     names = closure(defs, name)
     native = bool(d.opts.get("native"))
     calls = [] if native else calls_of(defs, name)
+    mine = [f"{x.rule}: {x.message}" for x in check_report(defs).diagnostics if x.where in names or x.where == "module"]
     return {
+        "check": mine,          # what the check said about this tool; generate() refuses a tool unless it is []
         "name": name, "module": d.module, "doc": docstring(d.node), "params": ps,
         "returns": str(ret) if ret is not None else None,
         "effect": eff, "declared_effect": decl, "computed_effect": comp,

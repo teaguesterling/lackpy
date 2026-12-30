@@ -222,6 +222,56 @@ def safe_type(text, known=()):
     return True
 
 
+def literal_value(node):
+    """the value of a literal node (what ast.literal_eval accepts), else ValueError. A generated module pastes repr(value)."""
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as e:
+        raise ValueError(f"not a literal: {ast.unparse(node)[:60]!r}") from e
+
+
+# ---- op path and option expressions: a small closed set of nodes, only the op's parameters as names ----------
+OP_EXPR_CALLS = {"part", "str", "int", "len", "coalesce", "ints", "pad"}
+OP_EXPR_NODES = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.Dict, ast.List, ast.Tuple, ast.Subscript,
+                 ast.Attribute, ast.Compare, ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.IfExp, ast.Call, ast.keyword, ast.Load,
+                 ast.operator, ast.boolop, ast.unaryop, ast.cmpop)
+
+
+def unsafe_op_expr(node, names):
+    """None if `node` may be pasted into a generated op, else the reason. Names are the op's parameters; calls are a short list;
+    no attribute starts with an underscore."""
+    heads = {id(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}        # the called name is checked at the call
+    for n in ast.walk(node):
+        if not isinstance(n, OP_EXPR_NODES):
+            return f"{type(n).__name__} is not allowed in an op expression"
+        if isinstance(n, ast.Name) and n.id not in names and id(n) not in heads:
+            return f"name {n.id!r} is not a parameter of the op"
+        if isinstance(n, ast.Attribute) and n.attr.startswith("_"):
+            return f"attribute {n.attr!r} is not allowed"
+        if isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in OP_EXPR_CALLS):
+            return "an op expression may call only " + ", ".join(sorted(OP_EXPR_CALLS))
+        if isinstance(n, ast.Call) and any(k.arg is None for k in n.keywords):
+            return "star arguments are not allowed"
+    return None
+
+
+# ---- names a generated module already uses: a definition may not take one ----------------------------------------
+def _rt_names():
+    import builtins
+    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_UNSET", "_PARAMS", "TOOL", "run", "ctx"}
+    for st in ast.parse(pathlib.Path(__file__).with_name("rt.py").read_text()).body:
+        if isinstance(st, (ast.FunctionDef, ast.ClassDef)):
+            out.add(st.name)
+        elif isinstance(st, ast.Assign):
+            out |= {t.id for t in st.targets if isinstance(t, ast.Name)}
+        elif isinstance(st, (ast.Import, ast.ImportFrom)):
+            out |= {(a.asname or a.name).split(".")[0] for a in st.names}
+    return frozenset(out)
+
+
+RESERVED_NAMES = _rt_names()
+
+
 # ---- stores: one kind, get / set / append ------------------------------------------------
 STORE_OPS = {"get": ("read", 0), "set": ("control", 1), "append": ("control", 1)}      # op -> (effect, argument count)
 

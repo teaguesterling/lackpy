@@ -2,7 +2,7 @@
 import ast, pathlib, sys, itertools, types
 
 from .ir import dict_to_node
-from .source import safe_type
+from .source import safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES
 
 RT = pathlib.Path(__file__).with_name("rt.py").read_text()
 OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
@@ -93,7 +93,7 @@ def _signature(ir_params, defaults):
         elif "setting" in p:
             parts.append(f"{p['name']}=_UNSET")
         else:
-            parts.append(f"{p['name']}={ast.unparse(dict_to_node(d))}")
+            parts.append(f"{p['name']}={literal_value(dict_to_node(d))!r}")
     return ", ".join(parts)
 
 
@@ -108,7 +108,7 @@ def gen_record(d, known):
             raise ValueError(f"record {d['name']}.{f['name']}: unsafe type {f['type']!r}")
     lines = [f"class {d['name']}(Record):"]
     for f in d["fields"]:
-        dflt = f" = {ast.unparse(dict_to_node(f['default']))}" if f["default"] is not None else ""
+        dflt = f" = {literal_value(dict_to_node(f['default']))!r}" if f["default"] is not None else ""
         lines.append(f"    {f['name']}: {f['type']}{dflt}")
     return "\n".join(lines + (["    pass"] if len(lines) == 1 else []))
 
@@ -116,20 +116,29 @@ def gen_record(d, known):
 def gen_store(d, known):
     if not safe_type(d["type"], known):
         raise ValueError(f"store {d['name']}: unsafe type {d['type']!r}")
-    default = ast.unparse(dict_to_node(d["default"])) if d["default"] is not None else "None"
+    default = repr(literal_value(dict_to_node(d["default"]))) if d["default"] is not None else "None"
     return f"{d['name']} = StoreDecl({d['store']!r}, {d['type']}, {default}, {d['per']!r})"
 
 
-def gen_op(d, lower):
-    qlower = ast.NodeTransformer()
-    path = dict_to_node(d["path_node"])
+def gen_op(d, lower, known):
+    names = {p["name"] for p in d["params"]}
+    path_node = dict_to_node(d["path_node"])
+    exprs = [path_node] + [dict_to_node(v) for v in d["options"].values()]
+    for e in exprs:
+        why = unsafe_op_expr(e, names)
+        if why:
+            raise ValueError(f"op {d['name']}: {why}")
+    path = path_node
     if isinstance(path, ast.JoinedStr):
         path.values = [ast.FormattedValue(value=_call(_name("q"), [v.value]), conversion=-1) if isinstance(v, ast.FormattedValue) else v
                        for v in path.values]
     returns = d["returns"]
+    if not safe_type(returns, known):
+        raise ValueError(f"op {d['name']}: unsafe return type {returns!r}")
     opts = {k: lower.visit(dict_to_node(v)) for k, v in d["options"].items()}
     unknown = set(opts) - set(OP_OPTIONS)
-    assert not unknown, f"{d['name']}: unknown op option {unknown}"
+    if unknown:
+        raise ValueError(f"{d['name']}: unknown op option {sorted(unknown)}")
     if returns.startswith("Stream["):
         returns = returns[len("Stream["):-1]
         opts.setdefault("stream", ast.Constant("sse"))
@@ -159,7 +168,12 @@ def gen_scope(d, lower):
 
 def generate(t):
     """tool IR -> source text of a module with run(svc, adapters, settings=None, clock=None, sleep=None, stores=None, **params)."""
+    if t.get("check") != []:
+        raise ValueError(f"{t.get('name')}: generate() needs a tool whose check passed; check said {t.get('check')!r}")
     defs = t["defs"]
+    for n in [t["name"], *defs]:
+        if n in RESERVED_NAMES:
+            raise ValueError(f"{n!r} is a Python builtin or a name the generated module uses")
     kinds = {n: d["kind"] for n, d in defs.items()}
     kinds[t["name"]] = "tool"
     lower = Lower(kinds)
@@ -178,7 +192,7 @@ def generate(t):
             parts.append(gen_store(d, set(defs)))
     for d in defs.values():
         if d["kind"] == "op":
-            parts.append(gen_op(d, lower))
+            parts.append(gen_op(d, lower, set(defs)))
         elif d["kind"] == "fn":
             parts.append(gen_fn(d, lower))
         elif d["kind"] == "scope":
