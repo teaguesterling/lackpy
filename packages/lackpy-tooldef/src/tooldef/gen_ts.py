@@ -1,0 +1,652 @@
+"""Stage d, TypeScript target: tool IR -> one TypeScript module for each tool. No dependency at run time.
+
+The module imports the hand-written runtime `rt.ts` (next to this file) as `./rt.js`. Python is the reference: each
+construct means what it means in Python, and rt.ts holds the helpers that make it so. Like gen.py, this reads the IR that
+`build_tool_ir` made in the same process; an IR from an untrusted source is out of scope. Every name that is written into
+source passes a check first.
+
+Every function the module defines is async, and every call to one is awaited, so a binding can answer a request with
+`fetch`. Local variables are typed `any`; the exported record types, the parameters and the answer are typed.
+"""
+import ast, json, keyword, pathlib
+
+from .ir import dict_to_node
+from .source import literal_value, unsafe_op_expr, safe_type, TOOLDEF_NAMES
+
+RT_TS = pathlib.Path(__file__).with_name("rt.ts")
+
+JS_RESERVED = set("""break case catch class const continue debugger default delete do else enum export extends false finally for
+function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static
+implements interface package private protected public await async of as any boolean number string symbol type declare
+namespace module abstract readonly keyof infer is asserts never unknown object undefined NaN Infinity arguments eval
+constructor prototype Object Array Promise Error Math JSON Number String Boolean Symbol Map Set Date RegExp Uint8Array
+globalThis window document console process require exports""".split())
+MODULE_NAMES = {"rt", "ctx", "adapters", "run", "Params", "RunOpts", "Adapters", "Outcome", "ToolFail", "TOOL"}
+OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
+PRIMS = {"str": "str", "int": "int", "float": "float", "bool": "bool", "bytes": "bytes", "Path": "str", "Secret": "str", "Json": "json"}
+TS_PRIMS = {"str": "string", "int": "number", "float": "number", "bool": "boolean", "bytes": "Uint8Array", "Path": "string",
+            "Secret": "string", "Json": "unknown"}
+# a built-in call: name -> (rt function, parameter names, for keyword arguments)
+BUILTINS = {"len": ("len", ("x",)), "str": ("str", ("x",)), "int": ("int", ("x",)), "float": ("float", ("x",)), "bool": ("bool", ("x",)),
+            "any": ("any", ("x",)), "all": ("all", ("x",)), "min": ("min", None), "max": ("max", None), "sum": ("sum", ("x",)),
+            "unique": ("unique", ("xs",)), "sort_by": ("sort_by", ("xs", "field", "reverse")), "ints": ("ints", ("text",)),
+            "pad": ("pad", ("n", "width")), "enumerate": ("enumerate", ("xs",)), "entries": ("entries", ("d",)),
+            "coalesce": ("coalesce", ("a", "b")), "abs": ("abs", ("x",)), "round": ("round", ("x", "digits")),
+            "range": ("range", None), "sorted": ("sorted", ("xs", "reverse")), "zip": ("zip", None), "list": ("list", ("x",)),
+            "tuple": ("list", ("x",)), "part": ("part", ("data", "filename", "content_type"))}
+METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
+BOOL_CALLS = {"any", "all", "bool", "startswith", "endswith"}
+
+
+class Unsupported(ValueError):
+    pass
+
+
+# ---- types ---------------------------------------------------------------------------------------
+def _ty(text, known):
+    """type text -> (TypeScript type, runtime schema expression). The text has the closed grammar of safe_type()."""
+    if not safe_type(text, known):
+        raise ValueError(f"unsafe type {text!r}")
+    return _ty_node(ast.parse(text, mode="eval").body, known)
+
+
+def _ty_node(n, known):
+    if isinstance(n, ast.Constant) and n.value is None:
+        return "null", '{k:"json"}'
+    if isinstance(n, ast.Name):
+        if n.id in PRIMS:
+            return TS_PRIMS[n.id], '{k:"%s"}' % PRIMS[n.id]
+        if n.id in known:
+            return n.id, '{k:"rec",rec:()=>_R_%s}' % n.id
+        raise ValueError(f"unknown type {n.id!r}")
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+        l, r = n.left, n.right
+        if isinstance(r, ast.Constant) and r.value is None:
+            t, s = _ty_node(l, known)
+            return f"{t} | null", '{k:"opt",of:%s}' % s
+        raise ValueError("only `T | None` is allowed")
+    if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name):
+        head, arg = n.value.id, n.slice
+        if head == "list":
+            t, s = _ty_node(arg, known)
+            return (f"({t})[]" if " " in t else f"{t}[]"), '{k:"list",of:%s}' % s
+        if head == "dict":
+            t, s = _ty_node(arg.elts[1], known)
+            return f"Record<string, {t}>", '{k:"dict",of:%s}' % s
+        if head == "Stream":
+            t, s = _ty_node(arg, known)
+            return (f"({t})[]" if " " in t else f"{t}[]"), s
+        if head == "Literal":
+            vals = [a.value for a in (arg.elts if isinstance(arg, ast.Tuple) else [arg])]
+            return " | ".join(json.dumps(v) for v in vals), '{k:"lit",of:%s}' % json.dumps(vals)
+    raise ValueError(f"type {ast.unparse(n)!r} is not supported by the TypeScript target")
+
+
+def _schema_of_item(text, known):
+    """schema of the event type for a Stream[T] return, or of the type itself."""
+    t = ast.parse(text, mode="eval").body
+    if isinstance(t, ast.Subscript) and getattr(t.value, "id", "") == "Stream":
+        return _ty_node(t.slice, known)[1]
+    return _ty(text, known)[1]
+
+
+# ---- names ---------------------------------------------------------------------------------------
+def _name(n, what):
+    if not (isinstance(n, str) and n.isascii() and n.isidentifier()) or keyword.iskeyword(n) or n.startswith("_"):
+        raise ValueError(f"{what} name {n!r} is not a plain identifier without a leading underscore")
+    if n in JS_RESERVED or n in MODULE_NAMES:
+        raise ValueError(f"{what} name {n!r} is a JavaScript or TypeScript word, or a name the generated module uses")
+
+
+def _check_names(t, defs):
+    _name(t["name"], "tool")
+    for p in t["params"]:
+        _name(p["name"], "parameter")
+    for key, d in defs.items():
+        _name(key, d["kind"])
+        _name(d["name"], d["kind"])
+        for p in d.get("params", ()):
+            _name(p["name"], "parameter")
+        for f in d.get("fields", ()):
+            n = f["name"]
+            if not (isinstance(n, str) and n.isascii() and n.isidentifier()) or (n.startswith("__") and n.endswith("__")):
+                raise ValueError(f"field name {n!r} is not a plain identifier")
+        if d["kind"] in ("fn", "scope"):
+            for x in ast.walk(ast.Module([dict_to_node(s) for s in d["body"]], [])):
+                if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store):
+                    _name(x.id, "variable")
+    for s in t["body"]:
+        for x in ast.walk(dict_to_node(s)):
+            if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store):
+                _name(x.id, "variable")
+
+
+def _js(v):
+    return json.dumps(v, ensure_ascii=False)
+
+
+# ---- expressions and statements ------------------------------------------------------------------
+class Emit:
+    """Python AST -> TypeScript text, for the bodies of fns, scopes and tools."""
+
+    def __init__(self, kinds, defs, tool, streaming=False):
+        self.kinds, self.defs, self.tool, self.streaming = kinds, defs, tool, streaming
+        self.n = 0
+
+    def uid(self, p):
+        self.n += 1
+        return f"_{p}{self.n}"
+
+    # -- expressions
+    def boolish(self, e):
+        if isinstance(e, (ast.Compare, ast.BoolOp, ast.Name, ast.Attribute)):
+            return True
+        if isinstance(e, ast.UnaryOp):
+            return isinstance(e.op, ast.Not)
+        if isinstance(e, ast.Constant):
+            return isinstance(e.value, bool)
+        if isinstance(e, ast.Call):
+            f = e.func
+            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+            d = self.defs.get(name)
+            return name in BOOL_CALLS or (d is not None and d.get("returns") == "bool")
+        return False
+
+    def test(self, e):
+        s = self.ex(e)
+        return s if self.boolish(e) else f"rt.T({s})"
+
+    def ex(self, e):
+        m = getattr(self, "ex_" + type(e).__name__, None)
+        if m is None:
+            raise Unsupported(f"{type(e).__name__} is not supported by the TypeScript target")
+        return m(e)
+
+    def ex_Constant(self, e):
+        v = e.value
+        if v is None:
+            return "null"
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return _js(v)
+        if isinstance(v, int):
+            if abs(v) > 2 ** 53:
+                raise Unsupported("an integer beyond 2**53 is not exact in TypeScript")
+            return str(v)
+        if isinstance(v, float):
+            return repr(v)
+        if isinstance(v, bytes):
+            return f"Uint8Array.from({_js(list(v))})"
+        raise Unsupported(f"constant {v!r}")
+
+    def ex_Name(self, e):
+        if e.id in ("True", "False", "None"):
+            return {"True": "true", "False": "false", "None": "null"}[e.id]
+        return e.id
+
+    def ex_JoinedStr(self, e):
+        parts = []
+        for v in e.values:
+            if isinstance(v, ast.FormattedValue):
+                if v.conversion not in (-1, 115) or v.format_spec is not None:
+                    raise Unsupported("an f-string with a conversion or a format spec")
+                parts.append(f"rt.str({self.ex(v.value)})")
+            else:
+                parts.append(_js(v.value))
+        return "(" + (" + ".join(parts) or '""') + ")"
+
+    def ex_Attribute(self, e):
+        return f"{self.ex(e.value)}.{e.attr}"
+
+    def ex_Subscript(self, e):
+        return f"rt.sub({self.ex(e.value)}, {self.ex(e.slice)})"
+
+    def ex_Compare(self, e):
+        terms, left = [], e.left
+        for op, right in zip(e.ops, e.comparators):
+            terms.append(self.cmp(op, left, right))
+            if len(e.ops) > 1 and not isinstance(right, (ast.Name, ast.Constant, ast.Attribute)):
+                raise Unsupported("a chained comparison whose middle operand is not a name, a constant or an attribute")
+            left = right
+        return terms[0] if len(terms) == 1 else "(" + " && ".join(terms) + ")"
+
+    def cmp(self, op, l, r):
+        a, b = self.ex(l), self.ex(r)
+        if isinstance(op, (ast.Is, ast.IsNot)):
+            if not (isinstance(r, ast.Constant) and r.value is None):
+                raise Unsupported("`is` is supported only against None")
+            return f"({a} {'===' if isinstance(op, ast.Is) else '!=='} null)"
+        table = {ast.Eq: f"rt.eq({a}, {b})", ast.NotEq: f"!rt.eq({a}, {b})", ast.Lt: f"rt.lt({a}, {b})", ast.LtE: f"rt.le({a}, {b})",
+                 ast.Gt: f"rt.gt({a}, {b})", ast.GtE: f"rt.ge({a}, {b})", ast.In: f"rt.contains({b}, {a})",
+                 ast.NotIn: f"!rt.contains({b}, {a})"}
+        if type(op) not in table:
+            raise Unsupported(f"comparison {type(op).__name__}")
+        return table[type(op)]
+
+    def ex_BoolOp(self, e):
+        vals = e.values
+        if all(self.boolish(v) for v in vals):
+            return "(" + (" && " if isinstance(e.op, ast.And) else " || ").join(self.ex(v) for v in vals) + ")"
+        out = self.ex(vals[-1])
+        for v in reversed(vals[:-1]):                      # a and b: b if a is true, else a. Python returns an operand.
+            t = self.uid("t")
+            pick = f"rt.T({t}) ? {out} : {t}" if isinstance(e.op, ast.And) else f"rt.T({t}) ? {t} : {out}"
+            out = f"(await (async ({t}: any) => {pick})({self.ex(v)}))"
+        return out
+
+    def ex_UnaryOp(self, e):
+        if isinstance(e.op, ast.Not):
+            return f"!{self.paren_test(e.operand)}"
+        return f"({'-' if isinstance(e.op, ast.USub) else '+'}{self.ex(e.operand)})"
+
+    def paren_test(self, e):
+        s = self.test(e)
+        return s if isinstance(e, (ast.Name, ast.Attribute)) or s.startswith("(") or s.startswith("rt.T(") else f"({s})"
+
+    def ex_BinOp(self, e):
+        a, b = self.ex(e.left), self.ex(e.right)
+        f = {ast.Add: "add", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod"}.get(type(e.op))
+        if f:
+            return f"rt.{f}({a}, {b})"
+        if isinstance(e.op, ast.Sub):
+            return f"({a} - {b})"
+        raise Unsupported(f"operator {type(e.op).__name__}")
+
+    def ex_IfExp(self, e):
+        return f"({self.test(e.test)} ? {self.ex(e.body)} : {self.ex(e.orelse)})"
+
+    def ex_List(self, e):
+        return "[" + ", ".join(self.ex(x) for x in e.elts) + "]"
+
+    ex_Tuple = ex_List
+
+    def ex_Dict(self, e):
+        items = []
+        for k, v in zip(e.keys, e.values):
+            if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
+                raise Unsupported("a dict key that is not a string constant")
+            items.append(f"{_js(k.value)}: {self.ex(v)}")
+        return "{" + ", ".join(items) + "}"
+
+    def ex_ListComp(self, e):
+        r, first = self.uid("r"), self.uid("i")
+        out = f"{r}.push({self.ex(e.elt)});"
+        for i, g in reversed(list(enumerate(e.generators))):
+            conds = [self.test(c) for c in g.ifs]
+            body = f"if ({' && '.join(conds)}) {{ {out} }}" if conds else out
+            src = first if i == 0 else self.ex(g.iter)
+            out = f"for await (const {self.target(g.target, True)} of {src}) {{ {body} }}"
+        return (f"(await (async ({first}: any) => {{ const {r}: any[] = []; {out} return {r}; }})"
+                f"({self.iter_expr(e.generators[0].iter)}))")
+
+    def target(self, t, decl=False):
+        if isinstance(t, ast.Name):
+            return t.id
+        if isinstance(t, ast.Tuple) and all(isinstance(x, ast.Name) for x in t.elts):
+            return "[" + ", ".join(x.id for x in t.elts) + "]"
+        raise Unsupported("a loop target other than a name or a tuple of names")
+
+    def iter_expr(self, it):
+        if isinstance(it, ast.Call) and getattr(it.func, "id", "") == "every":
+            args = self.args(it, ("interval", "timeout"))
+            return f"ctx.every({', '.join(args)})"
+        return self.ex(it)
+
+    def args(self, call, params):
+        """positional arguments in the order of `params`; keywords fill their place, gaps are undefined."""
+        out = [self.ex(a) for a in call.args]
+        if call.keywords:
+            slots = list(out) + ["undefined"] * (len(params) - len(out))
+            for k in call.keywords:
+                if k.arg not in params:
+                    raise Unsupported(f"unknown keyword {k.arg!r}")
+                slots[params.index(k.arg)] = self.ex(k.value)
+            while slots and slots[-1] == "undefined":
+                slots.pop()
+            out = slots
+        return out
+
+    def ex_Call(self, e):
+        f = e.func
+        if isinstance(f, ast.Attribute):
+            if isinstance(f.value, ast.Name) and self.kinds.get(f.value.id) == "store":
+                if f.attr not in ("get", "set", "append"):
+                    raise Unsupported(f"store method {f.attr}")
+                return f"(await ctx.store({f.value.id}).{f.attr}({', '.join(self.ex(a) for a in e.args)}))"
+            if f.attr in METHODS:
+                recv, args = self.ex(f.value), [self.ex(a) for a in e.args]
+                if f.attr == "join":
+                    return f"rt.join({recv}, {args[0]})"
+                return f"rt.{f.attr}({', '.join([recv] + args)})"
+            raise Unsupported(f"method .{f.attr}()")
+        if not isinstance(f, ast.Name):
+            raise Unsupported("a call of something that is not a name")
+        name, kind = f.id, self.kinds.get(f.id)
+        if kind == "record":
+            if e.args:
+                raise Unsupported("a record takes keyword arguments only")
+            return f"{name}({{{', '.join(f'{k.arg}: {self.ex(k.value)}' for k in e.keywords)}}})"
+        if kind in ("op", "fn", "tool"):
+            d = self.defs[name] if name in self.defs else self.tool
+            return f"(await {name}(ctx{''.join(', ' + a for a in self.args(e, [p['name'] for p in d['params']]))}))"
+        if kind == "scope":
+            raise Unsupported("a scope is used in a with statement only")
+        if kind == "adapter":
+            return f"(await ctx.adapters.{name}({', '.join(self.ex(a) for a in e.args)}))"
+        if name == "attempt":
+            return f"(await rt.attempt(async () => {self.ex(e.args[0])}))"
+        if name == "iso_date":
+            return f"ctx.iso_date({', '.join(self.args(e, ('days_ago',)))})"
+        if name in BUILTINS:
+            rtname, params = BUILTINS[name]
+            if params is None:
+                args = [self.ex(a) for a in e.args]
+                if e.keywords:
+                    raise Unsupported(f"keyword arguments of {name}")
+            else:
+                args = self.args(e, params)
+            if name == "part":
+                args = [a if a != "undefined" else "null" for a in args]
+            return f"rt.{rtname}({', '.join(args)})"
+        raise Unsupported(f"call of {name!r}")
+
+    # -- statements
+    def stores_of(self, stmts):
+        """names assigned anywhere in the statements (not in comprehensions), for hoisting."""
+        names = []
+
+        def add(t):
+            for x in ([t] if isinstance(t, ast.Name) else t.elts if isinstance(t, ast.Tuple) else []):
+                if isinstance(x, ast.Name) and x.id not in names:
+                    names.append(x.id)
+
+        def walk(ss):
+            for s in ss:
+                if isinstance(s, ast.Assign):
+                    for t in s.targets:
+                        add(t)
+                elif isinstance(s, ast.AnnAssign):
+                    if s.value is not None:
+                        add(s.target)
+                elif isinstance(s, ast.For):
+                    add(s.target)
+                    walk(s.body)
+                elif isinstance(s, (ast.If,)):
+                    walk(s.body)
+                    walk(s.orelse)
+                elif isinstance(s, ast.With):
+                    walk(s.body)
+        walk(stmts)
+        return names
+
+    def block(self, stmts, ind):
+        return "\n".join(self.stmt(s, ind) for s in stmts) or ind + ";"
+
+    def stmt(self, s, ind):
+        m = getattr(self, "st_" + type(s).__name__, None)
+        if m is None:
+            raise Unsupported(f"{type(s).__name__} is not supported by the TypeScript target")
+        return m(s, ind)
+
+    def st_Assign(self, s, ind):
+        if len(s.targets) != 1 or not isinstance(s.targets[0], ast.Name):
+            raise Unsupported("an assignment target other than one name")
+        return f"{ind}{s.targets[0].id} = {self.ex(s.value)};"
+
+    def st_AnnAssign(self, s, ind):
+        if s.value is None:
+            return ind + ";"
+        return f"{ind}{self.ex(s.target)} = {self.ex(s.value)};"
+
+    def st_If(self, s, ind):
+        out = f"{ind}if ({self.test(s.test)}) {{\n{self.block(s.body, ind + '  ')}\n{ind}}}"
+        if s.orelse:
+            out += f" else {{\n{self.block(s.orelse, ind + '  ')}\n{ind}}}"
+        return out
+
+    def st_For(self, s, ind):
+        if s.orelse:
+            raise Unsupported("for ... else")
+        t = self.target(s.target)
+        return f"{ind}for await ({t} of {self.iter_expr(s.iter)}) {{\n{self.block(s.body, ind + '  ')}\n{ind}}}"
+
+    def st_With(self, s, ind):
+        if not s.items:
+            raise Unsupported("with: no items")
+        item, rest = s.items[0], s.items[1:]
+        if item.optional_vars is not None:
+            raise Unsupported("with ... as")
+        call = item.context_expr
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)):
+            raise Unsupported("with: not a call of a scope")
+        name, kind = call.func.id, self.kinds.get(call.func.id)
+        r, f, ev = self.uid("r"), self.uid("f"), self.uid("e")
+        if kind == "scope":
+            d = self.defs[name]
+            enter = f"await {name}(ctx{''.join(', ' + a for a in self.args(call, [p['name'] for p in d['params']]))})"
+        elif kind == "adapter":
+            enter = f"await ctx.adapters.{name}({', '.join(self.ex(a) for a in call.args)})"
+        else:
+            raise Unsupported("with: not a scope or a scope adapter")
+        inner = self.stmt(ast.With(items=rest, body=s.body), ind + "  ") if rest else self.block(s.body, ind + "  ")
+        return (f"{ind}{{\n{ind}  const {r} = {enter};\n{ind}  let {f} = false;\n{ind}  try {{\n{inner}\n{ind}  }} "
+                f"catch ({ev}) {{ {f} = true; throw {ev}; }} finally {{ await {r}({f}); }}\n{ind}}}")
+
+    def st_Return(self, s, ind):
+        if self.streaming:
+            return f"{ind}return _out;"
+        return f"{ind}return {self.ex(s.value) if s.value is not None else 'null'};"
+
+    def st_Break(self, s, ind):
+        return ind + "break;"
+
+    def st_Continue(self, s, ind):
+        return ind + "continue;"
+
+    def st_Expr(self, s, ind):
+        v = s.value
+        if isinstance(v, ast.Call) and isinstance(v.func, ast.Name):
+            n = v.func.id
+            if n == "fail":
+                return f"{ind}throw new rt.ToolFail({', '.join(self.ex(a) for a in v.args)});"
+            if n in ("flag", "note"):
+                return f"{ind}ctx.{n}({', '.join(self.ex(a) for a in v.args)});"
+            if n == "emit":
+                return f"{ind}_out.push({self.ex(v.args[0])});"
+        if isinstance(v, ast.Constant):
+            return ind + ";"
+        return f"{ind}{self.ex(v)};"
+
+
+# ---- definitions ---------------------------------------------------------------------------------
+def _stmts(dicts):
+    return [dict_to_node(d) for d in dicts]
+
+
+def _fn_params(d):
+    """fn and scope parameters: a default is a literal node in d['defaults']."""
+    parts, pro = ["ctx: rt.Ctx"], []
+    for p in d["params"]:
+        n, dflt = p["name"], d["defaults"].get(p["name"])
+        if dflt is None:
+            parts.append(f"{n}: any")
+        elif "setting" in p:
+            parts.append(f"{n}: any = _UNSET")
+            pro.append(f"  if ({n} === _UNSET) {n} = ctx.setting({_js(p['setting'])}, {_js(p['default'])});")
+        else:
+            parts.append(f"{n}: any = {_js(literal_value(dict_to_node(dflt)))}")
+    return ", ".join(parts), pro
+
+
+def _hoist(em, stmts, params):
+    names = [n for n in em.stores_of(stmts) if n not in params]
+    return [f"  let {n}: any;" for n in names]
+
+
+def gen_record(d, known):
+    fields, ifields, init, defs = [], [], [], []
+    for f in d["fields"]:
+        t, s = _ty(f["type"], known)
+        dflt = literal_value(dict_to_node(f["default"])) if f["default"] is not None else None
+        has = f["default"] is not None
+        ifields.append(f"  {f['name']}: {t};")
+        init.append(f"  {f['name']}{'?' if has else ''}: {t};")
+        defs.append("{name:%s,schema:%s,req:%s%s}" % (_js(f["name"]), s, "false" if has else "true", f",def:{_js(dflt)}" if has else ""))
+    n = d["name"]
+    return (f"export interface {n} {{\n" + "\n".join(ifields) + "\n}\n"
+            f"export interface {n}Init {{\n" + "\n".join(init) + "\n}\n"
+            f"const _R_{n}: rt.RecDef = {{name:{_js(n)},fields:[{','.join(defs)}]}};\n"
+            f"export function {n}(kw: {n}Init): {n} {{ return rt.mkRec(_R_{n}, kw as any) as {n}; }}")
+
+
+def gen_store(d, known):
+    return (f"const {d['name']} = new rt.StoreDecl({_js(d['store'])}, {_ty(d['type'], known)[1]}, "
+            f"{_js(literal_value(dict_to_node(d['default']))) if d['default'] is not None else 'null'}, {_js(d['per'])});")
+
+
+def gen_op(d, em, known):
+    names = {p["name"] for p in d["params"]}
+    path_node = dict_to_node(d["path_node"])
+    nodes = [path_node] + [dict_to_node(v) for v in d["options"].values()]
+    for e in nodes:
+        why = unsafe_op_expr(e, names)
+        if why:
+            raise ValueError(f"op {d['name']}: {why}")
+    if isinstance(path_node, ast.JoinedStr):
+        path = " + ".join(f"rt.q({em.ex(v.value)})" if isinstance(v, ast.FormattedValue) else _js(v.value) for v in path_node.values) or '""'
+    else:
+        path = em.ex(path_node)
+    unknown = set(d["options"]) - set(OP_OPTIONS)
+    if unknown:
+        raise ValueError(f"{d['name']}: unknown op option {sorted(unknown)}")
+    opts = {k: em.ex(dict_to_node(v)) for k, v in d["options"].items()}
+    ret = d["returns"]
+    if ret.startswith("Stream["):
+        opts.setdefault("stream", '"sse"')
+    schema = _schema_of_item(ret, known)
+    o = ", ".join(f"{k}: {v}" for k, v in opts.items())
+    params = "".join(f", {p['name']}: any" for p in d["params"])
+    return (f"async function {d['name']}(ctx: rt.Ctx{params}): Promise<any> {{\n"
+            f"  return await ctx.op({_js(d['method'])}, {_js(d['base'])}, {path}, {schema}, {{{o}}});\n}}")
+
+
+def gen_fn(d, em):
+    body = _stmts(d["body"])
+    head, pro = _fn_params(d)
+    hoist = _hoist(em, body, {p["name"] for p in d["params"]})
+    return "\n".join([f"async function {d['name']}({head}): Promise<any> {{"] + pro + hoist + [em.block(body, "  "), "  return null;", "}"])
+
+
+def gen_scope(d, em):
+    body = _stmts(d["body"])
+    i = next(k for k, s in enumerate(body) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+             and getattr(s.value.func, "id", "") == "hold")
+    pre, post = body[:i], body[i + 1:]
+    head, pro = _fn_params(d)
+    hoist = _hoist(em, body, {p["name"] for p in d["params"]})
+    return "\n".join([f"async function {d['name']}({head}): Promise<rt.Release> {{"] + pro + hoist
+                     + [em.block(pre, "  "), "  return async (_failed: boolean) => {", "    try {", em.block(post, "      "),
+                        "    } catch (_e) {",
+                        "      if (!(_e instanceof rt.ToolFail)) throw _e;",
+                        "      if (!_failed) ctx.flag(_e.kind, _e.message);",
+                        "    }", "  };", "}"])
+
+
+def gen_adapter(d, known):
+    ps = []
+    for p in d["params"]:
+        t = _ty(p["type"], known)[0] if p.get("type") else "any"
+        ps.append(f"{p['name']}{'?' if not p.get('required', True) else ''}: {t}")
+    if d["opts"].get("scope"):
+        ret = "rt.Release | Promise<rt.Release>"
+    else:
+        r = _ty(d["returns"], known)[0] if d.get("returns") and d["returns"] != "None" else "void"
+        ret = f"{r} | Promise<{r}>"
+    return f"  {d['name']}({', '.join(ps)}): {ret};"
+
+
+def generate_ts(t):
+    """tool IR -> source text of one TypeScript module with `run(svc, adapters, opts)`."""
+    if t.get("check") != []:
+        raise ValueError(f"{t.get('name')}: generate_ts() needs a tool whose check passed; check said {t.get('check')!r}")
+    defs = t["defs"]
+    _check_names(t, defs)
+    known = {n for n, d in defs.items() if d["kind"] == "record"}
+    kinds = {n: d["kind"] for n, d in defs.items()}
+    kinds[t["name"]] = "tool"
+    name = t["name"]
+    em = Emit(kinds, defs, t)
+    svc = next((d for d in defs.values() if d["kind"] == "service"), None)
+    errors, timeout = {}, 10
+    if svc:
+        kw = {k["arg"]: k["value"] for k in svc["node"]["keywords"]}
+        errors = ast.literal_eval(ast.unparse(dict_to_node(kw["errors"]))) if "errors" in kw else {}
+        timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
+    parts = [f"// Generated by tooldef (TypeScript target) from the tool {name!r}. Do not edit.\n"
+             'import * as rt from "./rt.js";\n\nexport const ToolFail = rt.ToolFail;\nexport type ToolFail = rt.ToolFail;\n'
+             f"const _UNSET: any = Symbol(\"unset\");\nconst _ERRORS: Record<number, string> = {{{', '.join(f'{k}: {_js(v)}' for k, v in errors.items())}}};\n"
+             f"const _TIMEOUT = {timeout};"]
+    for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
+        parts.append(gen_record(d, known))
+    parts += [gen_store(d, known) for d in defs.values() if d["kind"] == "store"]
+    adapters = [gen_adapter(d, known) for d in defs.values() if d["kind"] == "adapter"]
+    parts.append("export interface Adapters {\n" + "\n".join(adapters) + "\n}")
+    for d in defs.values():
+        if d["kind"] == "op":
+            parts.append(gen_op(d, em, known))
+        elif d["kind"] == "fn":
+            parts.append(gen_fn(d, em))
+        elif d["kind"] == "scope":
+            parts.append(gen_scope(d, em))
+    # the tool
+    ret_t = _ty(t["returns"], known)[0] if t["returns"] else "null"
+    pfields = []
+    for p in t["params"]:
+        ty = _ty(p["type"], known)[0] if p.get("type") else "any"
+        pfields.append(f"  {p['name']}{'' if p['required'] and 'setting' not in p else '?'}: {ty};")
+    parts.append("export interface Params {\n" + "\n".join(pfields) + "\n}")
+    if t["native"]:
+        parts.append(f"async function {name}(ctx: rt.Ctx, ..._: any[]): Promise<any> {{\n"
+                     "  throw new rt.ToolFail(\"native\", \"header-only tool: the body is hand-written per target\");\n}")
+    else:
+        body = _stmts(t["body"])
+        stream = any(isinstance(x, ast.Call) and getattr(x.func, "id", "") == "emit" for s in body for x in ast.walk(s))
+        em.streaming = stream
+        head = ", ".join(["ctx: rt.Ctx"] + [f"{p['name']}: any" for p in t["params"]])
+        hoist = _hoist(em, body, {p["name"] for p in t["params"]})
+        lines = [f"async function {name}({head}): Promise<any> {{"] + (["  const _out: any[] = [];"] if stream else []) + hoist
+        lines += [em.block(body, "  "), "  return _out;" if stream else "  return null;", "}"]
+        parts.append("\n".join(lines))
+    spec = [[p["name"], p["required"], p["default"], p.get("setting")] for p in t["params"]]
+    parts.append(f'''const _PARAMS: [string, boolean, unknown, string | null][] = {_js(spec)};
+export const TOOL = {_js(name)};
+
+export interface RunOpts extends rt.RunOptions {{
+  params: Params;
+}}
+
+export async function run(svc: rt.Svc, adapters: Adapters | null, opts: RunOpts): Promise<rt.Outcome<{ret_t}>> {{
+  const ctx = new rt.Ctx(svc, adapters, opts, _ERRORS, _TIMEOUT);
+  const given: Record<string, any> = {{ ...opts.params }};
+  const kw: any[] = [];
+  for (const [pname, required, dflt, setting] of _PARAMS) {{
+    if (pname in given) {{
+      kw.push(given[pname]);
+      delete given[pname];
+    }} else if (setting) kw.push(ctx.setting(setting, dflt));
+    else if (required) throw new TypeError(`missing argument ${{pname}}`);
+    else kw.push(dflt);
+  }}
+  if (Object.keys(given).length) throw new TypeError(`unknown arguments ${{Object.keys(given).sort().join(", ")}}`);
+  let out: any;
+  try {{
+    out = await (({name}) as (...a: any[]) => Promise<any>)(ctx, ...kw);
+  }} catch (e) {{
+    if (e instanceof rt.PyIndexError) throw new rt.ToolFail("index", e.message);
+    throw e;
+  }}
+  return {{ value: out, json: rt.toJson(out), flags: ctx.flags, notes: ctx.notes }};
+}}
+''')
+    return "\n\n".join(parts) + "\n"

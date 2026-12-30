@@ -1,0 +1,30 @@
+{
+ "name": "calc-index-out-of-range-is-kind-index",
+ "file": "calc",
+ "tool": "calc",
+ "params": {
+  "a": -7,
+  "b": 2,
+  "text": "a\ud83d\ude00",
+  "names": [
+   "\ud83d\ude00",
+   "\uffee",
+   "a"
+  ],
+  "at": 5
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "index",
+   "message": "list index out of range"
+  },
+  "log": []
+ }
+}

@@ -1,5 +1,5 @@
 """Stage d: IR -> a runnable Python module per tool. The runs against a fake service are the recorded examples:
-tests/examples/*.json, replayed by test_examples.py."""
+tests/examples/*.json, replayed by test_examples.py (generated Python) and test_examples_ts.py (TypeScript)."""
 from conftest import FIT, TOOLS
 from tooldef.source import load_file
 from tooldef.ir import build_tool_ir, tools_of_file

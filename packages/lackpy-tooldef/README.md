@@ -14,6 +14,7 @@ tools. The front end reads the file with `ast`, never imports or runs it, and ch
 | b. IR | `tooldef.ir` | one JSON-able dict for each tool |
 | c. describe | `tooldef.describe` | a tool record: parameters, calls, effect, state, display hints |
 | d. generate | `tooldef.gen`, `tooldef.rt` | one runnable Python module for each tool, standard library only |
+| d. generate | `tooldef.gen_ts`, `src/tooldef/rt.ts` | one TypeScript module for each tool, and a hand-written runtime, no dependency |
 
 `generate()` takes the IR that `build_tool_ir` made in the same process. It checks every name it writes, and refuses a body that binds a name the generated module uses or has an annotation without a value, but it does not check bodies otherwise, so an IR from an untrusted source is out of scope.
 
@@ -69,6 +70,29 @@ recorded result, so every target is held to the same cases. The file holds no Py
 A request in `log` has `method`, the percent-encoded `path`, and `query` and `json` when the request had them. The
 comment text above is for reading only; a real file has no comments. An example for a tool that sorts holds a tie (R25),
 and a header-only tool has an example with no replies (R15).
+
+## The TypeScript target
+
+`generate_ts(ir)` writes one module for a tool. It imports `./rt.js` (the hand-written `src/tooldef/rt.ts`; copy it beside the
+module) and exports the record types, `Params`, `Adapters` and
+
+```ts
+run(svc: Svc, adapters: Adapters | null, opts: { params: Params, settings?, clock?, sleep?, stores?, today? })
+  : Promise<{ value, json, flags, notes }>      // a failure rejects with ToolFail: kind, message, status
+```
+
+`svc.request(req)` answers `{status, body}`; a browser binds it to `fetch`. A stream reply is an iterable or async iterable
+of events. `stores` is `{get, set, append}`. A scope adapter returns a function that takes `failed` and releases it.
+Python is the reference: `rt.ts` gives `//`, `%`, `==`, `in`, `+` on lists, `len`, `sort_by`, string order, `str()` and
+`urllib.parse.quote` the Python meaning. The two languages differ in these places, which nothing here removes:
+
+- JSON has no int/float distinction in JavaScript, so `3.0` passes as an `int` and prints as `3`; an integer beyond 2**53 is not exact.
+- A dict with integer-like keys is re-ordered by the JavaScript engine.
+- A record is a plain object: an empty one is falsy, and `repr` of a record has no class name.
+- `and`/`or`/`if` on a name or an attribute use JavaScript truth, which the check allows only for a bool.
+
+The tests need `node` and a TypeScript compiler, for the tests only. Node 18 cannot strip types, so each module is compiled first.
+Put `tsc` on `PATH`, or set `TOOLDEF_TSC`. Without them `tests/test_examples_ts.py` skips with that reason.
 
 ## Tests
 
