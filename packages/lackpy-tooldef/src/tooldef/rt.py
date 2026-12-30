@@ -145,6 +145,12 @@ def decode(tp, v, where="reply"):
         return float(v)
     if tp is int and isinstance(v, bool):
         bad("expected int, got bool")
+    if tp is int and isinstance(v, (int, float)):           # R72: a whole number of magnitude at most 2**53; 3.0 is 3
+        if isinstance(v, float) and not v.is_integer():
+            bad(f"expected a whole number, got {v!r}")
+        if abs(v) > 2 ** 53:
+            bad(f"{v!r} is beyond 2**53")
+        return int(v)
     if tp in (str, int, float, bool, bytes):
         if not isinstance(v, tp):
             bad(f"expected {tp.__name__}, got {type(v).__name__}")

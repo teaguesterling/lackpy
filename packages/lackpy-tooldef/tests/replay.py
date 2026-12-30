@@ -1,0 +1,150 @@
+"""Replay the recorded examples in tests/examples/*.json against the generated Python module.
+
+The result of a replay is one plain dict, the same shape for every target: json or fail, flags, notes, log, and (when
+the example asks) store_after and elapsed. The TypeScript replay (ts/replay.mjs) builds the same dict.
+"""
+import contextlib, json, pathlib
+from types import SimpleNamespace
+
+from conftest import FIT
+from fakesvc import Clock
+from tooldef.gen import generate, load_module
+from tooldef.ir import build_tool_ir
+from tooldef.source import load_file
+
+EXAMPLES = pathlib.Path(__file__).resolve().parent / "examples"
+DEFAULT_PORT = {"checked": True}
+
+
+def example_files():
+    return sorted(EXAMPLES.glob("*.json"))
+
+
+def applies(ex, target):
+    """An example may name the targets it applies to (R70); with no `targets` it applies to all."""
+    return ex.get("targets") is None or target in ex["targets"]
+
+
+def load_example(path):
+    return json.loads(pathlib.Path(path).read_text())
+
+
+def dec(v):
+    """{"$bytes": "text"} -> bytes (one byte for each character, latin-1), everywhere in a value."""
+    if isinstance(v, dict):
+        return v["$bytes"].encode("latin-1") if set(v) == {"$bytes"} else {k: dec(x) for k, x in v.items()}
+    return [dec(x) for x in v] if isinstance(v, list) else v
+
+
+def enc(v):
+    if isinstance(v, bytes):
+        return {"$bytes": v.decode("latin-1")}
+    if isinstance(v, dict):
+        return {k: enc(x) for k, x in v.items()}
+    return [enc(x) for x in v] if isinstance(v, list) else v
+
+
+class ReplaySvc:
+    """Answers each request from the example's routes; the k-th request to a route gets its k-th reply (the last one repeats)."""
+    def __init__(self, routes, log):
+        self.routes = {(r["method"], r["path"]): r["replies"] for r in routes}
+        self.count, self.log = {}, log
+
+    def request(self, method, base, path, query=None, json=None, multipart=None, headers=None, timeout=None, stream=None):
+        entry = {"method": method, "path": path}
+        if query is not None:
+            entry["query"] = query
+        if json is not None:
+            entry["json"] = json
+        self.log.append(entry)
+        key = (method, path)
+        replies = self.routes.get(key)
+        if replies is None:
+            return 404, {"error": "no route"}
+        n = self.count[key] = self.count.get(key, 0) + 1
+        r = replies[min(n, len(replies)) - 1]
+        if "error" in r:
+            raise {"unreachable": ConnectionRefusedError, "timeout": TimeoutError}[r["error"]](f"{method} {path}")
+        return r["status"], dec(r["body"])
+
+
+class MemStore:
+    """The in-memory store binding: values by name. A list store is a list."""
+    def __init__(self, before):
+        self.data = json.loads(json.dumps(before))
+
+    def get(self, name, per, is_list):
+        return self.data.get(name)
+
+    def set(self, name, per, value, is_list):
+        self.data[name] = json.loads(json.dumps(value))
+
+    def append(self, name, per, item):
+        self.data.setdefault(name, []).append(json.loads(json.dumps(item)))
+
+
+def adapter(spec, name, log):
+    if spec.get("scope"):
+        @contextlib.contextmanager
+        def scope(*_a):
+            log.append("lock")
+            try:
+                yield
+            finally:
+                log.append("unlock")
+        return scope
+    if "returns" in spec:
+        return lambda *_a: dec(spec["returns"])
+    return lambda *a: dec(spec["by_arg"].get(str(a[0]), spec["default"]))
+
+
+def module_for(ex):
+    defs = load_file(FIT / f"{ex['file']}.py")
+    return load_module(generate(build_tool_ir(defs, ex["tool"])))
+
+
+def replay(ex, m=None):
+    m = m or module_for(ex)
+    log, clock = [], Clock()
+    svc = ReplaySvc(ex["replies"], log)
+    ad = SimpleNamespace(**{n: adapter(s, n, log) for n, s in ex["adapters"].items()})
+    store = None if ex.get("no_store") else MemStore(ex.get("store_before", {}))
+    if "today" in ex:
+        import datetime
+        today = datetime.date.fromisoformat(ex["today"])
+        m.iso_date = lambda days_ago=0: (today - datetime.timedelta(days=days_ago)).isoformat()
+    kw = {"stores": store, "settings": ex.get("settings")}
+    if ex.get("clock") == "fake":
+        kw.update(clock=clock.now, sleep=clock.sleep)
+    out = {}
+    try:
+        r = m.run(svc, ad, **kw, **dec(ex["params"]))
+        out.update(json=enc(r["json"]), flags=r["flags"], notes=r["notes"])
+    except m.ToolFail as e:
+        out["fail"] = {"kind": e.kind, "message": e.message, **({"status": e.status} if e.status is not None else {})}
+    out["log"] = log
+    if store is not None:
+        out["store_after"] = store.data
+    if ex.get("clock") == "fake":
+        out["elapsed"] = clock.t
+    return out
+
+
+def check(ex, got):
+    """Compare a replay result with the example's expectation. Only the keys the example names are compared.
+    A fail compares its kind, and its status and message when the example gives them."""
+    want, errs = ex["expect"], []
+    for k, v in want.items():
+        if k == "fail":
+            f = got.get("fail")
+            if f is None:
+                errs.append(f"expected fail {v}, got a result")
+            else:
+                for fk, fv in v.items():
+                    if f.get(fk) != fv:
+                        errs.append(f"fail.{fk}: want {fv!r}, got {f.get(fk)!r}")
+        elif got.get(k) != v:
+            errs.append(f"{k}: want {v!r}, got {got.get(k)!r}")
+    if "json" in want and "fail" in got:
+        errs.append(f"expected a result, got fail {got['fail']}")
+    return errs

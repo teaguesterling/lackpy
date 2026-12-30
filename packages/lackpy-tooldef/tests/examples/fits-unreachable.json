@@ -1,0 +1,36 @@
+{
+ "name": "fits-unreachable",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/m/unload_candidate",
+   "replies": [
+    {
+     "error": "unreachable"
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "unreachable"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/m/unload_candidate"
+   }
+  ]
+ }
+}

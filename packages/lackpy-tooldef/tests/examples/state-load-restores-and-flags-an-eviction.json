@@ -1,0 +1,187 @@
+{
+ "name": "state-load-restores-and-flags-an-eviction",
+ "file": "state",
+ "tool": "state",
+ "params": {
+  "action": "load"
+ },
+ "store_before": {
+  "saved-models": [
+   "b",
+   "c"
+  ]
+ },
+ "clock": "fake",
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "a"
+      ]
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "a"
+      ]
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "b"
+      ]
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "b",
+       "c"
+      ]
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "c"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "a"
+       },
+       {
+        "model_id": "b"
+       },
+       {
+        "model_id": "c"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/models/a/stop",
+   "replies": [
+    {
+     "status": 200,
+     "body": {}
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/models/b/start",
+   "replies": [
+    {
+     "status": 200,
+     "body": {}
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/models/c/start",
+   "replies": [
+    {
+     "status": 200,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "json": {
+   "models": [
+    "b",
+    "c"
+   ],
+   "unloaded": [
+    "a"
+   ],
+   "loaded": [
+    "b",
+    "c"
+   ]
+  },
+  "flags": [
+   {
+    "kind": "no-room",
+    "message": "the set does not fit: the device unloaded b"
+   }
+  ],
+  "notes": [],
+  "log": [
+   "lock",
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/"
+   },
+   {
+    "method": "POST",
+    "path": "/models/a/stop",
+    "json": {}
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "POST",
+    "path": "/models/b/start",
+    "json": {}
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   "unlock"
+  ],
+  "store_after": {
+   "saved-models": [
+    "b",
+    "c"
+   ]
+  }
+ }
+}

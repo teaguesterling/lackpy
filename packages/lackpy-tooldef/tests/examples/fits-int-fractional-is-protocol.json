@@ -1,0 +1,53 @@
+{
+ "name": "fits-int-fractional-is-protocol",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/m/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": false,
+      "npu_required": 10.5,
+      "npu_available": 90
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/m/unload_candidate"
+   }
+  ]
+ }
+}

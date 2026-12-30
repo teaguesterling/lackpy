@@ -1,0 +1,128 @@
+{
+ "name": "load-polls-until-served",
+ "file": "load",
+ "tool": "load",
+ "params": {
+  "model": "new"
+ },
+ "clock": "fake",
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "new"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "new"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/new/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": false,
+      "npu_required": 1,
+      "npu_available": 9
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/models/new/start",
+   "replies": [
+    {
+     "status": 200,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "model": "new",
+   "loaded": true,
+   "waited": 3
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/new/unload_candidate"
+   },
+   {
+    "method": "POST",
+    "path": "/models/new/start",
+    "json": {}
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ],
+  "store_after": {
+   "changes": [
+    {
+     "kind": "load",
+     "model": "new"
+    }
+   ]
+  },
+  "elapsed": 3
+ }
+}

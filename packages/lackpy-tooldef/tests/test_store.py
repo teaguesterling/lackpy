@@ -178,40 +178,6 @@ def test_state_save_then_load_round_trips_through_the_store(tmp_path):
     assert [f["kind"] for f in out["flags"]] == ["no-room"] and "b" in out["flags"][0]["message"]
 
 
-def test_state_load_reads_running_and_installed_inside_the_lock(tmp_path):
-    """Both reads happen with the device lock held: another caller may change the device before the lock is taken."""
-    st = FileStore(tmp_path, per={"dev": "kitchen"})
-    st.set("saved-models", "dev", ["b"], True)
-    events = []
-    clock = Clock()
-    seq = [["a"], ["a"], ["b"]]
-    mod("state").run(Spy(FakeSvc(routes_for(seq)), events), adapters(device_lock=recording_lock(events)), stores=st,
-                     clock=clock.now, sleep=clock.sleep, action="load")
-    reqs = [i for i, e in enumerate(events) if isinstance(e, tuple)]
-    assert events.index("lock") < reqs[0] and reqs[-1] < events.index("unlock")
-    assert ("req", "GET", "/models/running") in events and ("req", "GET", "/models/") in events
-
-
-def test_state_load_not_installed_stops_nothing_and_releases_the_lock(tmp_path):
-    st = FileStore(tmp_path, per={"dev": "kitchen"})
-    st.set("saved-models", "dev", ["zzz"], True)
-    events = []
-    m = mod("state")
-    with pytest.raises(m.ToolFail) as e:
-        m.run(Spy(FakeSvc(routes_for([["a"]])), events), adapters(device_lock=recording_lock(events)), stores=st, action="load")
-    assert e.value.kind == "not-installed"
-    assert not [x for x in events if isinstance(x, tuple) and x[1] == "POST"] and events[-1] == "unlock"
-
-
-def test_state_load_with_an_empty_store_fails_empty_before_the_lock(tmp_path):
-    events = []
-    m = mod("state")
-    with pytest.raises(m.ToolFail) as e:
-        m.run(Spy(FakeSvc(routes_for([["a"]])), events), adapters(device_lock=recording_lock(events)),
-              stores=FileStore(tmp_path, per={"dev": "kitchen"}), action="load")
-    assert e.value.kind == "empty" and "lock" not in events
-
-
 def test_load_appends_one_change_line_per_load(tmp_path):
     routes = {("GET", "/models/"): (200, {"data": [{"model_id": "new"}]}),
               ("GET", "/models/running"): lambda n, _j: (200, {"running": [] if n < 3 else ["new"]}),
@@ -223,14 +189,6 @@ def test_load_appends_one_change_line_per_load(tmp_path):
     assert [json.loads(l) for l in lines] == [{"kind": "load", "model": "new"}]
 
 
-def test_a_tool_with_a_store_and_no_binding_fails_loud():
-    m = mod("state")
-    with pytest.raises(m.ToolFail) as e:
-        m.run(FakeSvc({("GET", "/models/running"): (200, {"running": ["a"]})}), adapters(), action="save")
-    assert e.value.kind == "store"
-
-
-# ---- the file binding: set = temp file then rename; list store = JSON lines, append = one write ---------
 def test_value_store_set_writes_a_temp_file_in_the_same_folder_then_renames(tmp_path, monkeypatch):
     st = FileStore(tmp_path)
     st.set("count", None, 3, False)

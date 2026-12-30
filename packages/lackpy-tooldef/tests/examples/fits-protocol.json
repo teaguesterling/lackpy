@@ -1,0 +1,39 @@
+{
+ "name": "fits-protocol",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/m/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": "yes"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/m/unload_candidate"
+   }
+  ]
+ }
+}

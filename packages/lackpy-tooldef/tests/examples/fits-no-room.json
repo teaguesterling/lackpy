@@ -1,0 +1,74 @@
+{
+ "name": "fits-no-room",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "big"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/big/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": true,
+      "npu_required": 60,
+      "npu_available": 5,
+      "candidate": {
+       "model_id": "Qwen/Qwen3-8B"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "model": "big",
+   "loaded": false,
+   "fits": false,
+   "need": 60,
+   "free": 5,
+   "unloads": [
+    "Qwen/Qwen3-8B"
+   ]
+  },
+  "flags": [
+   {
+    "kind": "no-room",
+    "message": "big needs 60% of the NPU, 5% is free"
+   }
+  ],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/big/unload_candidate"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ]
+ }
+}

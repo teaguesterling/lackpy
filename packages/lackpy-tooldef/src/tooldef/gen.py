@@ -200,6 +200,9 @@ def _check_names(t, defs):
 
 def generate(t):
     """tool IR -> source text of a module with run(svc, adapters, settings=None, clock=None, sleep=None, stores=None, **params)."""
+    if t.get("targets") is not None and "python" not in t["targets"]:            # R70
+        raise ValueError(f"tool {t.get('name')!r} does not list the target 'python' (its targets: {sorted(t['targets'])}); "
+                         "the Python generator writes nothing for it")
     if t.get("check") != []:
         raise ValueError(f"{t.get('name')}: generate() needs a tool whose check passed; check said {t.get('check')!r}")
     defs = t["defs"]

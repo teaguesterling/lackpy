@@ -434,8 +434,9 @@ class Checker:
 
     def test(self, e, narrow):
         t = self.ex(e, narrow)
-        if t is not None and t != BOOLISH and t.kind != "none":
-            self.add("refused", f"truthiness of a non-bool ({t}); use an explicit test", e)
+        if t != BOOLISH and (t is None or t.kind != "none"):
+            self.add("refused", f"a condition must be a bool, not {t if t is not None else 'a value of unknown type'}; "
+                                "use an explicit test such as len(xs) > 0 or x is not None", e)
 
     def stmt(self, s, narrow):
         if isinstance(s, ast.If):
@@ -562,15 +563,15 @@ class Checker:
             narrow2 = dict(narrow)
             for v in e.values:
                 t = self.ex(v, narrow2)
-                if t is not None and t != BOOLISH:
-                    self.add("refused", f"and/or on a non-bool ({t}); use coalesce or a conditional", v)
+                if t != BOOLISH:
+                    self.add("refused", f"and/or on a non-bool ({t if t is not None else 'unknown type'}); use an explicit test", v)
                 tf, ff = facts(v)
                 narrow2 = {**narrow2, **(tf if isinstance(e.op, ast.And) else ff)}
             return BOOLISH
         if isinstance(e, ast.UnaryOp):
             t = self.ex(e.operand, narrow)
-            if isinstance(e.op, ast.Not) and t is not None and t != BOOLISH:
-                self.add("refused", f"not on a non-bool ({t})", e)
+            if isinstance(e.op, ast.Not) and t != BOOLISH:
+                self.add("refused", f"not on a non-bool ({t if t is not None else 'unknown type'}); use an explicit test", e)
             return BOOLISH if isinstance(e.op, ast.Not) else t
         if isinstance(e, ast.BinOp):
             l = self.ex(e.left, narrow)
@@ -602,7 +603,7 @@ class Checker:
                 it = self.ex(g.iter, n)
                 self.bind(g.target, self.elem_of(g.iter, it), g.iter)
                 for cond in g.ifs:
-                    self.ex(cond, n)
+                    self.test(cond, n)
                     n = {**n, **facts(cond)[0]}
             t = self.ex(e.elt, n)
             self.env = saved

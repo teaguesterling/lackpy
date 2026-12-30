@@ -1,0 +1,78 @@
+{
+ "name": "disk-sorted-404-is-none",
+ "file": "disk",
+ "tool": "disk",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/storage",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": {
+       "total_size_bytes": 3,
+       "model_count": 2,
+       "models": [
+        {
+         "model_id": "b",
+         "size_bytes": 2
+        },
+        {
+         "model_id": "a",
+         "size_bytes": 1
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/sys/storage",
+   "replies": [
+    {
+     "status": 404,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "whole": null,
+   "total_bytes": 3,
+   "model_count": 2,
+   "models": [
+    {
+     "model_id": "a",
+     "size_bytes": 1
+    },
+    {
+     "model_id": "b",
+     "size_bytes": 2
+    }
+   ]
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/storage"
+   },
+   {
+    "method": "GET",
+    "path": "/sys/storage"
+   }
+  ]
+ }
+}

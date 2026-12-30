@@ -1,0 +1,68 @@
+{
+ "name": "fits-loaded",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "Qwen/Qwen3-8B"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/Qwen%2FQwen3-8B/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": false,
+      "npu_required": 10,
+      "npu_available": 90
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "Qwen/Qwen3-8B"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "model": "Qwen/Qwen3-8B",
+   "loaded": true,
+   "fits": true,
+   "need": 10,
+   "free": 90,
+   "unloads": [
+    "another model"
+   ]
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/Qwen%2FQwen3-8B/unload_candidate"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ]
+ }
+}

@@ -1,0 +1,79 @@
+{
+ "name": "state-load-not-installed-stops-nothing",
+ "file": "state",
+ "tool": "state",
+ "params": {
+  "action": "load"
+ },
+ "store_before": {
+  "saved-models": [
+   "zzz"
+  ]
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "a"
+       },
+       {
+        "model_id": "b"
+       },
+       {
+        "model_id": "c"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "not-installed",
+   "message": "zzz is not installed"
+  },
+  "log": [
+   "lock",
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/"
+   },
+   "unlock"
+  ],
+  "store_after": {
+   "saved-models": [
+    "zzz"
+   ]
+  }
+ }
+}

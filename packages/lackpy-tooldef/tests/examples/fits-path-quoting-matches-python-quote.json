@@ -1,0 +1,66 @@
+{
+ "name": "fits-path-quoting-matches-python-quote",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "a b!'()*\u00e9"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/a%20b%21%27%28%29%2A%C3%A9/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": false,
+      "npu_required": 1,
+      "npu_available": 2
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "model": "a b!'()*\u00e9",
+   "loaded": false,
+   "fits": true,
+   "need": 1,
+   "free": 2,
+   "unloads": [
+    "another model"
+   ]
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/a%20b%21%27%28%29%2A%C3%A9/unload_candidate"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ]
+ }
+}

@@ -1,0 +1,42 @@
+{
+ "name": "state-no-store-binding-fails-loud",
+ "file": "state",
+ "tool": "state",
+ "params": {
+  "action": "save"
+ },
+ "no_store": true,
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "a"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "store",
+   "message": "no store binding was given for 'saved-models'"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ]
+ }
+}

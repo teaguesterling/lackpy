@@ -1,0 +1,115 @@
+{
+ "name": "ask-stream-skips-empty-chunk-and-stops-at-done",
+ "file": "ask",
+ "tool": "ask_stream",
+ "params": {
+  "prompt": "p"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "id": "c",
+        "supports_chat": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/chat/completions",
+   "replies": [
+    {
+     "status": 200,
+     "body": [
+      {
+       "choices": [
+        {
+         "delta": {
+          "content": "he"
+         }
+        }
+       ]
+      },
+      {
+       "choices": []
+      },
+      {
+       "choices": [
+        {
+         "delta": {
+          "content": "llo"
+         },
+         "finish_reason": "length"
+        }
+       ]
+      },
+      "[DONE]",
+      {
+       "choices": [
+        {
+         "delta": {
+          "content": "X"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": [
+   "he",
+   "llo"
+  ],
+  "flags": [
+   {
+    "kind": "cut",
+    "message": "the 1200 token limit cut the answer"
+   }
+  ],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models"
+   },
+   {
+    "method": "POST",
+    "path": "/chat/completions",
+    "json": {
+     "model": "c",
+     "messages": [
+      {
+       "role": "user",
+       "content": "p",
+       "reasoning_content": null
+      }
+     ],
+     "max_tokens": 1200,
+     "stream": true,
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "temperature": null
+    }
+   }
+  ]
+ }
+}

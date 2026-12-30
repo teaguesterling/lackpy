@@ -1,0 +1,40 @@
+{
+ "name": "calc-floor-mod-length-order-follow-python",
+ "file": "calc",
+ "tool": "calc",
+ "params": {
+  "a": -7,
+  "b": 2,
+  "text": "a\ud83d\ude00",
+  "names": [
+   "\ud83d\ude00",
+   "\uffee",
+   "a"
+  ],
+  "at": 2
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "floor": -4,
+   "rem": 1,
+   "size": 2,
+   "padded": "-0007",
+   "order": [
+    "a",
+    "\uffee",
+    "\ud83d\ude00"
+   ],
+   "picked": "a"
+  },
+  "flags": [],
+  "notes": [],
+  "log": []
+ }
+}

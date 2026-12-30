@@ -1,0 +1,144 @@
+{
+ "name": "asr-partial-failure-is-a-flag",
+ "file": "asr",
+ "tool": "asr",
+ "params": {
+  "audio": "a.wav",
+  "timestamps": true
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "asr"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "asr"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/asr/recognize",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "channel": {
+       "alternatives": [
+        {
+         "transcript": "hello"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "status": 500,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {
+    "tts": true,
+    "asr": true,
+    "fast": true
+   },
+   "default": false
+  },
+  "model_roles": {
+   "by_arg": {
+    "tts": [
+     "tts"
+    ],
+    "asr": [
+     "asr"
+    ],
+    "fast": [
+     "fast"
+    ]
+   },
+   "default": []
+  },
+  "device_lock": {
+   "scope": true
+  },
+  "pcm16_windows": {
+   "returns": [
+    {
+     "$bytes": "w0"
+    },
+    {
+     "$bytes": "w1"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "json": {
+   "text": "[00:00:00] hello",
+   "windows": 2,
+   "failed": 1
+  },
+  "flags": [
+   {
+    "kind": "partial",
+    "message": "1 of 2 windows failed"
+   }
+  ],
+  "notes": [
+   "window at 120 s failed: POST /asr/recognize: HTTP 500"
+  ],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/"
+   },
+   "lock",
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "POST",
+    "path": "/asr/recognize"
+   },
+   {
+    "method": "POST",
+    "path": "/asr/recognize"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   "unlock"
+  ]
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "name": "fits-auth-error",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/m/unload_candidate",
+   "replies": [
+    {
+     "status": 401,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "auth",
+   "status": 401
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/m/unload_candidate"
+   }
+  ]
+ }
+}
