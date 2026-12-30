@@ -24,6 +24,12 @@ export class StoreError extends Error {
 /** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
 export class PyIndexError extends Error {
 }
+// Data is read with an own-property test, never `in` (which also reads the prototype chain: `valueOf`, `toString`, ...), and a
+// key is written with `put` (a plain `o["__proto__"] = v` sets the prototype, not a value).
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const put = (o, k, v) => {
+    Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+};
 // ---- Python meaning: equality, order, truth, text -------------------------------------------------
 export function pyType(v) {
     if (v === null || v === undefined)
@@ -53,7 +59,7 @@ export function eq(a, b) {
         return b instanceof Uint8Array && a.length === b.length && a.every((x, i) => x === b[i]);
     if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && !Array.isArray(b)) {
         const ka = Object.keys(a), kb = Object.keys(b);
-        return ka.length === kb.length && ka.every((k) => k in b && eq(a[k], b[k]));
+        return ka.length === kb.length && ka.every((k) => has(b, k) && eq(a[k], b[k]));
     }
     return false;
 }
@@ -306,12 +312,12 @@ const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 export function mkRec(def, kw) {
     const out = {};
     for (const f of def.fields) {
-        if (f.name in kw)
-            out[f.name] = kw[f.name];
+        if (has(kw, f.name))
+            put(out, f.name, kw[f.name]);
         else if (f.req)
             throw new TypeError(`${def.name}: field '${f.name}' is required`);
         else
-            out[f.name] = clone(f.def);
+            put(out, f.name, clone(f.def));
     }
     const extra = Object.keys(kw).filter((k) => !def.fields.some((f) => f.name === k));
     if (extra.length)
@@ -347,8 +353,8 @@ export function decode(s, v, where = "reply") {
             }
             const kw = {};
             for (const f of rec.fields) {
-                if (f.name in v)
-                    kw[f.name] = decode(f.schema, v[f.name], `${where}.${f.name}`);
+                if (has(v, f.name))
+                    put(kw, f.name, decode(f.schema, v[f.name], `${where}.${f.name}`));
                 else if (f.req)
                     bad(`${rec.name}.${f.name} is missing`);
             }
@@ -476,7 +482,7 @@ export class Ctx {
         return new Bound(decl, this.stores);
     }
     setting(name, dflt) {
-        return name in this.settings ? this.settings[name] : dflt;
+        return has(this.settings, name) ? this.settings[name] : dflt;
     }
     async *every(interval, timeout) {
         const start = this.clock();
@@ -512,7 +518,7 @@ export class Ctx {
             return body;
         if (o.unwrap !== undefined && o.unwrap !== null) {
             const keys = typeof o.unwrap === "string" ? [o.unwrap] : o.unwrap;
-            const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && k in body);
+            const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && has(body, k));
             if (hit !== undefined)
                 body = body[hit];
             else if (!o.unwrap_optional)

@@ -3,7 +3,7 @@
 A value store is one JSON file. A list store is JSON lines: append is one write on a file opened for append, and set
 writes a temp file in the same folder, then renames it. A crash before the rename leaves the old file whole.
 """
-import json, os, pathlib, tempfile
+import contextlib, fcntl, json, os, pathlib, tempfile
 
 from .rt import StoreError
 
@@ -20,6 +20,10 @@ class FileStore:
     def __init__(self, root, per=None):
         """`per` maps a service name (the `per=` of a store) to the key part for this run, such as one device name."""
         self.root, self.per = pathlib.Path(root), dict(per or {})
+
+    def runtime_root(self):
+        """The folder for run-time files, such as a lock. A store name or a per-key part never starts with a dot, so no store can use it."""
+        return self.root / ".run"
 
     def _path(self, name, per, is_list):
         folder = self.root
@@ -60,3 +64,20 @@ class FileStore:
             os.write(fd, (json.dumps(item) + "\n").encode())
         finally:
             os.close(fd)
+
+
+def file_lock(runtime_root, name):
+    """The lock adapter for the file binding: a scope adapter that holds `<runtime_root>/<name>.lock` with flock.
+    Build it with `FileStore.runtime_root()` and pass it to run(adapters=...) under the adapter's name. The lock is per host."""
+    path = pathlib.Path(runtime_root) / (_safe(name) + ".lock")
+
+    @contextlib.contextmanager
+    def lock():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o640)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)                      # closing the descriptor releases the lock
+    return lock

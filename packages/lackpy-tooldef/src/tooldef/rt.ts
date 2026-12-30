@@ -61,6 +61,13 @@ export interface RunOptions {
   today?: string;                                          // YYYY-MM-DD: pins iso_date
 }
 
+// Data is read with an own-property test, never `in` (which also reads the prototype chain: `valueOf`, `toString`, ...), and a
+// key is written with `put` (a plain `o["__proto__"] = v` sets the prototype, not a value).
+const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+const put = (o: Record<string, any>, k: string, v: any): void => {
+  Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+};
+
 // ---- Python meaning: equality, order, truth, text -------------------------------------------------
 export function pyType(v: unknown): string {
   if (v === null || v === undefined) return "NoneType";
@@ -80,7 +87,7 @@ export function eq(a: any, b: any): boolean {
   if (a instanceof Uint8Array) return b instanceof Uint8Array && a.length === b.length && a.every((x, i) => x === b[i]);
   if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && !Array.isArray(b)) {
     const ka = Object.keys(a), kb = Object.keys(b);
-    return ka.length === kb.length && ka.every((k) => k in b && eq(a[k], b[k]));
+    return ka.length === kb.length && ka.every((k) => has(b, k) && eq(a[k], b[k]));
   }
   return false;
 }
@@ -324,9 +331,9 @@ const clone = (v: any): any => (v === undefined ? null : JSON.parse(JSON.stringi
 export function mkRec(def: RecDef, kw: Record<string, any>): any {
   const out: Record<string, any> = {};
   for (const f of def.fields) {
-    if (f.name in kw) out[f.name] = kw[f.name];
+    if (has(kw, f.name)) put(out, f.name, kw[f.name]);
     else if (f.req) throw new TypeError(`${def.name}: field '${f.name}' is required`);
-    else out[f.name] = clone(f.def);
+    else put(out, f.name, clone(f.def));
   }
   const extra = Object.keys(kw).filter((k) => !def.fields.some((f) => f.name === k));
   if (extra.length) throw new TypeError(`${def.name}: unknown fields ${repr(extra.sort())}`);
@@ -359,7 +366,7 @@ export function decode(s: Schema, v: any, where = "reply"): any {
       }
       const kw: Record<string, any> = {};
       for (const f of rec.fields) {
-        if (f.name in v) kw[f.name] = decode(f.schema, v[f.name], `${where}.${f.name}`);
+        if (has(v, f.name)) put(kw, f.name, decode(f.schema, v[f.name], `${where}.${f.name}`));
         else if (f.req) bad(`${rec.name}.${f.name} is missing`);
       }
       return mkRec(rec, kw);
@@ -462,7 +469,7 @@ export class Ctx {
     return new Bound(decl, this.stores);
   }
   setting(name: string, dflt: unknown): any {
-    return name in this.settings ? this.settings[name] : dflt;
+    return has(this.settings, name) ? this.settings[name] : dflt;
   }
 
   async *every(interval: number, timeout: number): AsyncGenerator<{ elapsed: number }> {
@@ -498,7 +505,7 @@ export class Ctx {
     if (returns.k === "bytes") return body;
     if (o.unwrap !== undefined && o.unwrap !== null) {
       const keys = typeof o.unwrap === "string" ? [o.unwrap] : o.unwrap;
-      const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && k in body);
+      const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && has(body, k));
       if (hit !== undefined) body = body[hit];
       else if (!o.unwrap_optional) throw new ToolFail("protocol", `${path}: none of ${repr(keys)} in the reply`);
     }

@@ -294,13 +294,15 @@ STORE_OPS = {"get": ("read", 0), "set": ("control", 1), "append": ("control", 1)
 
 
 def store_info(d):
-    """store Def -> dict(var, name, ty, default node or None, per service name or None). Shape problems are the checker's."""
+    """store Def -> dict(var, name, ty, default node or None, per service name or None, best_effort bool). Shape problems are the checker's."""
     call = d.node.value
     kws = {k.arg: k.value for k in call.keywords}
     name = call.args[0].value if call.args and isinstance(call.args[0], ast.Constant) else None
     ty = parse_type(call.args[1])[0] if len(call.args) > 1 else None
     per = kws["per"].id if isinstance(kws.get("per"), ast.Name) else None
-    return {"var": d.name, "name": name, "ty": ty, "default": kws.get("default"), "per": per}
+    be = kws.get("best_effort")
+    return {"var": d.name, "name": name, "ty": ty, "default": kws.get("default"), "per": per,
+            "best_effort": isinstance(be, ast.Constant) and be.value is True}
 
 
 def store_call(defs, call):
