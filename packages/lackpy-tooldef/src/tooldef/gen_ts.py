@@ -624,7 +624,7 @@ export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, op
   const given⟦: Record<string, any>⟧ = {{ ...opts.params }};
   const kw⟦: any[]⟧ = [];
   for (const [pname, required, dflt, setting] of _PARAMS) {{
-    if (pname in given) {{
+    if (Object.prototype.hasOwnProperty.call(given, pname)) {{
       kw.push(given[pname]);
       delete given[pname];
     }} else if (setting) kw.push(ctx.setting(setting, dflt));
