@@ -203,9 +203,10 @@ def q(v):
     return urllib.parse.quote(str(v), safe="")
 
 
-def attempt(thunk):
+def attempt(f, *args, **kw):
+    """attempt(f, a, k=v): call f(a, k=v); a ToolFail becomes a failed Res (R75)."""
     try:
-        return Res(True, value=thunk())
+        return Res(True, value=f(*args, **kw))
     except ToolFail as e:
         return Res(False, kind=e.kind, message=e.message, status=e.status)
 

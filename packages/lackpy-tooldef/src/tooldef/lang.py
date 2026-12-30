@@ -64,19 +64,19 @@ fn = _decorator("fn", lambda f, o: _resolved(f))
 
 
 def _scope(f, opts):
-    """f is a generator function: direct.load rewrote its `hold()` to `yield`. Rules 9.2.4 and 9.2.5 are the same as gen_scope."""
+    """f is a generator function: the part before its bare `yield`, then the part after. Rules 9.2.4 and 9.2.5 as in gen_scope."""
     f = _resolved(f)
 
     @contextlib.contextmanager
     @functools.wraps(f)
     def cm(*a, **k):
         g = f(*a, **k)
-        next(g)                                           # the part before hold()
+        next(g)                                           # the part before the yield
         try:
             yield
         except BaseException:
             try:
-                next(g, None)                             # the part after hold() runs on every way out
+                next(g, None)                             # the part after the yield runs on every way out
             except ToolFail:
                 pass
             raise
@@ -184,10 +184,6 @@ def every(interval, timeout):
     return current().every(interval, timeout)
 
 
-def hold():
-    raise RuntimeError("hold() ran outside a scope: direct.load rewrites it to a yield inside a @scope")
-
-
 # ---- stores ------------------------------------------------------------------------------------
 class _Store(StoreDecl):
     """The same declaration the generated module makes; the operations go to the current context's binding."""
@@ -225,6 +221,6 @@ enumerate, sum, len, str, int, any, all, min, max = (builtins.enumerate, builtin
                                                      builtins.any, builtins.all, builtins.min, builtins.max)
 
 __all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "Secret", "Stream", "Tick", "adapter",
-           "attempt", "bearer", "coalesce", "delete", "emit", "entries", "every", "fail", "flag", "fn", "get", "hold", "ints",
+           "attempt", "bearer", "coalesce", "delete", "emit", "entries", "every", "fail", "flag", "fn", "get", "ints",
            "iso_date", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "store",
            "tool", "unique"]

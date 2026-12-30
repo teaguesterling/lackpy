@@ -6,7 +6,7 @@ import tooldef
 from tooldef import direct, rt
 from fakesvc import FakeSvc
 
-HEAD = '''from tooldef import service, tool, fn, scope, hold, op, get, post, fail, flag, note, Record
+HEAD = '''from tooldef import service, tool, fn, scope, op, get, post, fail, flag, note, Record
 svc = service("svc", bases={"a": "{addr}"}, config={"addr": str}, errors={404: "gone"})
 class Out(Record):
     n: int
@@ -16,7 +16,7 @@ def read(k: str) -> Out:
 @svc.op(effect="control")
 def write(k: str) -> Out:
     return post("a", f"/w/{k}", json={})
-'''.replace("hold, op, get", "hold, get")
+'''.replace("scope, op, get", "scope, get")
 
 
 def tool_file(tmp_path, body, name="t"):
@@ -57,7 +57,7 @@ def scope_tool(tmp_path, before_fails=False):
 def held(k: str):
     """Reads one value, holds, then reads another (404 on the second makes the after part fail)."""
     read(k)
-    hold()
+    yield
     read("after")
 @tool
 def t(k: str, boom: bool = False) -> Out:
@@ -142,3 +142,27 @@ def t(k: str) -> Out:
 '''))
     with pytest.raises(RuntimeError, match="outside direct.run"):
         m.read("x")
+
+
+def test_attempt_takes_the_function_and_its_arguments_and_catches_the_failure(tmp_path):
+    m = direct.load(_with_attempt(tmp_path))
+    svc = FakeSvc({("GET", "/r/a"): (404, {}), ("GET", "/r/b"): (200, {"n": 5})})
+    assert direct.run(m.t, svc, k="a", other="b")["json"] == {"n": 105}
+    assert [l["path"] for l in svc.log] == ["/r/a", "/r/b"]
+
+
+def _with_attempt(tmp_path):
+    p = tmp_path / "t.py"
+    p.write_text(HEAD.replace("scope, get", "scope, attempt, get") + '''
+@tool
+def t(k: str, other: str) -> Out:
+    """Tries two reads; the first may fail."""
+    r = attempt(read, k)
+    s = attempt(read, k=other)
+    if s.failed:
+        fail(s.kind, s.message)
+    if r.failed:
+        return Out(n=s.value.n + 100)
+    return Out(n=r.value.n)
+''')
+    return p

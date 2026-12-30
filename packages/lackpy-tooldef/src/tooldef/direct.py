@@ -6,11 +6,9 @@
 `run` has the contract of the generated module's `run`: it returns {"value", "json", "flags", "notes"} and raises ToolFail.
 The names a tool file imports from `tooldef` are in `tooldef.lang`; the built-ins and the run time are those of rt.py.
 
-Python cannot express three forms of the language as plain calls. `load` rewrites them in the syntax tree before it runs the file:
-  * `attempt(call)` becomes `attempt(lambda: call)`, so a failing call is caught, not raised before attempt starts;
-  * `hold()` inside a @scope becomes `yield`, so the part after it runs when the with body ends;
-  * an f-string path of an op quotes each value as the generated module does (`q()`).
-Nothing else is rewritten.
+One form of the language is not plain Python: an op path. `load` rewrites an f-string path in an op, so each value is quoted as the
+generated module quotes it (R77, the one exception to "a construct means what Python means"). Nothing else is rewritten:
+`attempt(f, args)` (R75) and a scope's bare `yield` (R76) are plain Python.
 """
 from __future__ import annotations
 import ast, builtins, inspect, pathlib, types
@@ -34,21 +32,10 @@ def _deco_name(d):
 
 
 class _Rewrite(ast.NodeTransformer):
-    def visit_Call(self, node):
-        self.generic_visit(node)
-        if isinstance(node.func, ast.Name) and node.func.id == "attempt" and len(node.args) == 1:
-            node.args[0] = ast.Lambda(args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]),
-                                      body=node.args[0])
-        return node
-
+    """R77: quote the values of an op's f-string path."""
     def visit_FunctionDef(self, node):
         self.generic_visit(node)
-        kinds = {_deco_name(d) for d in node.decorator_list}
-        if "scope" in kinds:
-            for i, st in enumerate(node.body):
-                if isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and getattr(st.value.func, "id", "") == "hold":
-                    node.body[i] = ast.Expr(ast.Yield(value=None))
-        if "op" in kinds:
+        if "op" in {_deco_name(d) for d in node.decorator_list}:
             for c in ast.walk(node):
                 if isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("get", "post", "put", "delete") \
                         and len(c.args) > 1 and isinstance(c.args[1], ast.JoinedStr):
