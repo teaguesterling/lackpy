@@ -111,6 +111,17 @@ def to_json(v):
     return v
 
 
+def to_body(v):
+    """The request body: as to_json, but a record field whose value is None is not sent (R85.4). A dict keeps its None values."""
+    if isinstance(v, Record):
+        return {n: to_body(getattr(v, n)) for n, _t, _d in v.fields() if getattr(v, n) is not None}
+    if isinstance(v, (list, tuple)):
+        return [to_body(x) for x in v]
+    if isinstance(v, dict):
+        return {k: to_body(x) for k, x in v.items()}
+    return v
+
+
 def decode(tp, v, where="reply"):
     """Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`."""
     def bad(why):
@@ -319,7 +330,7 @@ class Ctx:
 
     def op(self, method, base, path, returns, query=None, json=None, multipart=None, headers=None, timeout=None,
            unwrap=None, unwrap_optional=False, stream=None, done=None):
-        req = dict(method=method, base=base, path=path, query=query, json=to_json(json), multipart=multipart,
+        req = dict(method=method, base=base, path=path, query=query, json=to_body(json), multipart=multipart,
                    headers=headers, timeout=timeout or self.timeout, stream=stream)
         try:
             status, body = self.svc.request(**req)

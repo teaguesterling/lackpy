@@ -334,6 +334,16 @@ export function toJson(v) {
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toJson(x)]));
 }
 const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+const records = new WeakSet(); // what mkRec made: a record is a plain object, and a request body must tell it from a dict
+/** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
+export function toBody(v) {
+    if (Array.isArray(v))
+        return v.map(toBody);
+    if (v instanceof Uint8Array || v === null || typeof v !== "object")
+        return v === undefined ? null : v;
+    const isRec = records.has(v);
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => !(isRec && (x === null || x === undefined))).map(([k, x]) => [k, toBody(x)]));
+}
 /** A record: every declared field, defaults applied. A missing required field is a TypeError, as in Python. */
 export function mkRec(def, kw) {
     const out = {};
@@ -348,6 +358,7 @@ export function mkRec(def, kw) {
     const extra = Object.keys(kw).filter((k) => !def.fields.some((f) => f.name === k));
     if (extra.length)
         throw new TypeError(`${def.name}: unknown fields ${repr(extra.sort())}`);
+    records.add(out);
     return out;
 }
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
@@ -524,7 +535,7 @@ export class Ctx {
     }
     async op(method, base, path, returns, o = {}) {
         const req = {
-            method, base, path, query: o.query ?? null, json: toJson(o.json ?? null), multipart: o.multipart ?? null,
+            method, base, path, query: o.query ?? null, json: toBody(o.json ?? null), multipart: o.multipart ?? null,
             headers: o.headers ?? null, timeout: o.timeout || this.timeout, stream: o.stream ?? null,
         };
         let reply;

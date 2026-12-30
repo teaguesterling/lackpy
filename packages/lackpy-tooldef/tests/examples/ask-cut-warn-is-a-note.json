@@ -74,16 +74,14 @@
      "messages": [
       {
        "role": "user",
-       "content": "p",
-       "reasoning_content": null
+       "content": "p"
       }
      ],
      "max_tokens": 1200,
      "stream": false,
      "chat_template_kwargs": {
       "enable_thinking": false
-     },
-     "temperature": null
+     }
     }
    }
   ]

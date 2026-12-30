@@ -348,6 +348,16 @@ export interface RecDef { name: string; fields: FieldDef[] }
 
 const clone = (v: any): any => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
+const records = new WeakSet<object>();      // what mkRec made: a record is a plain object, and a request body must tell it from a dict
+
+/** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
+export function toBody(v: any): any {
+  if (Array.isArray(v)) return v.map(toBody);
+  if (v instanceof Uint8Array || v === null || typeof v !== "object") return v === undefined ? null : v;
+  const isRec = records.has(v);
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => !(isRec && (x === null || x === undefined))).map(([k, x]) => [k, toBody(x)]));
+}
+
 /** A record: every declared field, defaults applied. A missing required field is a TypeError, as in Python. */
 export function mkRec(def: RecDef, kw: Record<string, any>): any {
   const out: Record<string, any> = {};
@@ -358,6 +368,7 @@ export function mkRec(def: RecDef, kw: Record<string, any>): any {
   }
   const extra = Object.keys(kw).filter((k) => !def.fields.some((f) => f.name === k));
   if (extra.length) throw new TypeError(`${def.name}: unknown fields ${repr(extra.sort())}`);
+  records.add(out);
   return out;
 }
 
@@ -509,7 +520,7 @@ export class Ctx {
     unwrap?: string | string[] | null; unwrap_optional?: boolean; stream?: string | null; done?: unknown;
   } = {}): Promise<any> {
     const req: Request = {
-      method, base, path, query: o.query ?? null, json: toJson(o.json ?? null), multipart: o.multipart ?? null,
+      method, base, path, query: o.query ?? null, json: toBody(o.json ?? null), multipart: o.multipart ?? null,
       headers: o.headers ?? null, timeout: o.timeout || this.timeout, stream: o.stream ?? null,
     };
     let reply: Reply;

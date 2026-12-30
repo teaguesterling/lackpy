@@ -140,6 +140,8 @@ export interface RecDef {
     name: string;
     fields: FieldDef[];
 }
+/** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
+export declare function toBody(v: any): any;
 /** A record: every declared field, defaults applied. A missing required field is a TypeError, as in Python. */
 export declare function mkRec(def: RecDef, kw: Record<string, any>): any;
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
