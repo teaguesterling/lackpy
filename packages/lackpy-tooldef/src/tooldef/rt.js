@@ -140,16 +140,33 @@ export function len(x) {
     throw new TypeError(`object of type '${pyType(x)}' has no len()`);
 }
 // ---- Python meaning: arithmetic -------------------------------------------------------------------
+// An int result stays in the safe range (R80). A JavaScript number cannot tell an int from a float, so two whole numbers in the
+// range are taken as ints and computed exactly, as Python does; the result of magnitude above 2**53 fails with kind `value`.
+const LIM = 2n ** 53n;
+const isInt = (a, b) => typeof a === "number" && typeof b === "number" && Number.isInteger(a) && Number.isInteger(b) &&
+    Math.abs(a) <= 2 ** 53 && Math.abs(b) <= 2 ** 53;
+function exact(r) {
+    if (r > LIM || r < -LIM)
+        throw new PyValueError(`${r} is beyond 2**53`);
+    return Number(r);
+}
 export function add(a, b) {
     if (Array.isArray(a) && Array.isArray(b))
         return a.concat(b);
     if (typeof a === "string" && typeof b === "string")
         return a + b;
+    if (isInt(a, b))
+        return exact(BigInt(a) + BigInt(b));
     if (typeof a === "number" && typeof b === "number")
         return a + b;
     throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
 }
+export function minus(a, b) {
+    return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : a - b;
+}
 export function mul(a, b) {
+    if (isInt(a, b))
+        return exact(BigInt(a) * BigInt(b));
     if (typeof a === "number" && typeof b === "number")
         return a * b;
     const [s, n] = typeof b === "number" ? [a, b] : [b, a];
@@ -162,11 +179,21 @@ export function mul(a, b) {
 export function floordiv(a, b) {
     if (b === 0)
         throw new PyValueError("integer division or modulo by zero");
+    if (isInt(a, b)) {
+        const x = BigInt(a), y = BigInt(b);
+        const q = x / y;
+        return exact(x % y !== 0n && (x < 0n) !== (y < 0n) ? q - 1n : q);
+    }
     return Math.floor(a / b);
 }
 export function mod(a, b) {
     if (b === 0)
         throw new PyValueError("integer division or modulo by zero");
+    if (isInt(a, b)) {
+        const y = BigInt(b);
+        const r = BigInt(a) % y;
+        return exact(r !== 0n && (r < 0n) !== (y < 0n) ? r + y : r);
+    }
     return a - b * Math.floor(a / b);
 }
 export function sub(c, i) {
@@ -252,6 +279,8 @@ export function max(...xs) {
     return items.reduce((a, b) => (cmp(b, a) > 0 ? b : a));
 }
 export function sum(xs) {
+    if (xs.every((x) => isInt(x, 0)))
+        return exact(xs.reduce((a, b) => a + BigInt(b), 0n));
     return xs.reduce((a, b) => a + b, 0);
 }
 export const any = (xs) => xs.some(T);

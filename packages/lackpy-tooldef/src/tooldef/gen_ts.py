@@ -228,7 +228,7 @@ class Emit:
         if f:
             return f"rt.{f}({a}, {b})"
         if isinstance(e.op, ast.Sub):
-            return f"({a} - {b})"
+            return f"rt.minus({a}, {b})"
         raise Unsupported(f"operator {type(e.op).__name__}")
 
     def ex_IfExp(self, e):

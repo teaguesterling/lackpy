@@ -54,13 +54,14 @@ def test_a_comprehension_in_element_position_is_refused():
     assert rules("@tool\ndef t(a: list[str]) -> list[list[str]]:\n    return [[x] for x in a]\n") != set()
 
 
-@pytest.mark.xfail(strict=True, reason="R72 bounds an int from a service to 2**53, but an int product is exact in Python and a double in TypeScript")
-def test_an_int_product_beyond_2_pow_53_agrees_between_python_and_javascript(tmp_path):
+def test_an_int_product_beyond_2_pow_53_fails_with_kind_value_in_javascript_as_in_python(tmp_path):
+    """R80 (D3): the targets agree because the product fails; the example files replay the same in all three runs."""
     node = shutil.which("node")
     if not node:
         pytest.skip("needs node")
     (tmp_path / "rt.js").write_text(RT_JS.read_text())
     (tmp_path / "package.json").write_text('{"type": "module"}')
-    (tmp_path / "m.mjs").write_text('import {mul} from "./rt.js"; console.log(String(mul(4000000007, 3000000011)));')
+    (tmp_path / "m.mjs").write_text('import {mul, PyValueError} from "./rt.js"; try { mul(4000000007, 3000000011); console.log("no failure"); }'
+                                    ' catch (e) { console.log(e instanceof PyValueError ? "value" : String(e)); }')
     out = subprocess.run([node, str(tmp_path / "m.mjs")], capture_output=True, text=True).stdout.strip()
-    assert out == str(4000000007 * 3000000011)
+    assert out == "value"

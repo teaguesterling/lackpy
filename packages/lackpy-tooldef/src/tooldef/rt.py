@@ -23,6 +23,10 @@ class ToolFail(Exception):
         self.kind, self.message, self.status = kind, message, status
 
 
+class RangeFail(Exception):
+    """An int result beyond 2**53 (R80). run() turns it into a ToolFail of kind `value`; attempt() does not catch it."""
+
+
 class StoreError(Exception):
     """Raised by a store binding. `tooldef_kind` becomes the kind of the ToolFail (store, locked, conflict, offline)."""
     def __init__(self, kind, message=""):
@@ -201,6 +205,38 @@ def part(data, filename=None, content_type=None):
 
 def q(v):
     return urllib.parse.quote(str(v), safe="")
+
+
+# ---- int arithmetic stays in the safe range (R80): the result of + - * // % and sum on ints is at most 2**53 ----
+def _chk(r):
+    if type(r) is int and abs(r) > 2 ** 53:
+        raise RangeFail(f"{r} is beyond 2**53")
+    return r
+
+
+def _add(a, b):
+    return _chk(a + b)
+
+
+def _sub(a, b):
+    return _chk(a - b)
+
+
+def _mul(a, b):
+    return _chk(a * b)
+
+
+def _floordiv(a, b):
+    return _chk(a // b)
+
+
+def _mod(a, b):
+    return _chk(a % b)
+
+
+def _sum(xs):
+    return _chk(sum(xs))
+
 
 
 def attempt(f, *args, **kw):

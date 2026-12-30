@@ -32,7 +32,13 @@ def _deco_name(d):
 
 
 class _Rewrite(ast.NodeTransformer):
-    """R77: quote the values of an op's f-string path."""
+    """R77: quote the values of an op's f-string path. R80: an int result of + - * // % stays in the safe range."""
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        name = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod"}.get(type(node.op))
+        return ast.copy_location(ast.Call(func=ast.Name(f"_tooldef_{name}", ast.Load()), args=[node.left, node.right], keywords=[]),
+                                 node) if name else node
+
     def visit_FunctionDef(self, node):
         self.generic_visit(node)
         if "op" in {_deco_name(d) for d in node.decorator_list}:
@@ -62,7 +68,9 @@ def _exec(path, name, loaded, order):
         return loaded[mod] if level == 0 and mod in loaded else builtins.__import__(mod, globals, locals, fromlist, level)
 
     m = types.ModuleType(f"_tooldef_direct_{name}")
-    m.__dict__.update(__builtins__={**vars(builtins), "__import__": imp}, _tooldef_q=rt.q, __tooldef__=loaded)
+    m.__dict__.update(__builtins__={**vars(builtins), "__import__": imp, "sum": rt._sum}, _tooldef_q=rt.q, __tooldef__=loaded,
+                      _tooldef_add=rt._add, _tooldef_sub=rt._sub, _tooldef_mul=rt._mul, _tooldef_floordiv=rt._floordiv,
+                      _tooldef_mod=rt._mod)
     tree = ast.fix_missing_locations(_Rewrite().visit(tree))
     exec(compile(tree, str(path), "exec", dont_inherit=True), m.__dict__)
     loaded[name] = m
@@ -133,7 +141,7 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
                 out = ctx.emitted
         except IndexError as e:
             raise ToolFail("index", str(e))
-        except ZeroDivisionError as e:                     # R79: a value that an operation cannot take
+        except (ZeroDivisionError, rt.RangeFail) as e:     # R79, R80: a value that an operation cannot take
             raise ToolFail("value", str(e))
     finally:
         lang._CTX.reset(token)

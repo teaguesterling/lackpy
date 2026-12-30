@@ -1,0 +1,15 @@
+{
+ "name": "arith-sum-at-2-pow-53-is-allowed",
+ "file": "arith",
+ "tool": "plus",
+ "params": {
+  "a": 9007199254740991,
+  "b": 1
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 9007199254740992,
+  "log": []
+ }
+}

@@ -217,8 +217,9 @@ class P(dict):
 
 
 # Python built-ins that a tool file may import from tooldef: the same objects, not copies
-enumerate, sum, len, str, int, any, all, min, max = (builtins.enumerate, builtins.sum, builtins.len, builtins.str, builtins.int,
-                                                     builtins.any, builtins.all, builtins.min, builtins.max)
+enumerate, len, str, int, any, all, min, max = (builtins.enumerate, builtins.len, builtins.str, builtins.int,
+                                                builtins.any, builtins.all, builtins.min, builtins.max)
+sum = rt._sum                       # the built-in, and the result stays in the safe range (R80)
 
 __all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "Secret", "Stream", "Tick", "adapter",
            "attempt", "bearer", "coalesce", "delete", "emit", "entries", "every", "fail", "flag", "fn", "get", "ints",

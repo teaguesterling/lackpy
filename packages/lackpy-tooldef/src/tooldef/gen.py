@@ -29,6 +29,11 @@ class Lower(ast.NodeTransformer):
     def __init__(self, kinds):
         self.kinds = kinds          # name -> kind of every definition in the closure
 
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        name = {ast.Add: "_add", ast.Sub: "_sub", ast.Mult: "_mul", ast.FloorDiv: "_floordiv", ast.Mod: "_mod"}.get(type(node.op))
+        return _call(_name(name), [node.left, node.right]) if name else node
+
     def visit_Call(self, node):
         self.generic_visit(node)
         f = node.func
@@ -41,6 +46,8 @@ class Lower(ast.NodeTransformer):
                 node.args = [_name("ctx")] + node.args
             elif kind == "adapter":
                 node.func = _ctx_attr("adapters", f.id)
+            elif f.id == "sum":
+                node.func = _name("_sum")
             elif f.id == "every":
                 node.func = _ctx_attr("every")
             elif f.id == "attempt":                          # R75: attempt(f, a) -> attempt(f, ctx, a); an adapter hangs on ctx
@@ -261,7 +268,7 @@ def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, 
             out = list(out)
     except IndexError as e:
         raise ToolFail("index", str(e))
-    except ZeroDivisionError as e:
+    except (ZeroDivisionError, RangeFail) as e:
         raise ToolFail("value", str(e))
     return {{"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}}
 ''')

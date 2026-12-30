@@ -9,3 +9,23 @@ def quotient(a: int, b: int) -> int:
 def remainder(a: int, b: int) -> int:
     """The remainder of a division; its sign follows the divisor."""
     return a % b
+
+@tool
+def plus(a: int, b: int) -> int:
+    """a + b."""
+    return a + b
+
+@tool
+def minus(a: int, b: int) -> int:
+    """a - b."""
+    return a - b
+
+@tool
+def times(a: int, b: int) -> int:
+    """a * b."""
+    return a * b
+
+@tool
+def total(xs: list[int]) -> int:
+    """The sum of a list."""
+    return sum(xs)
