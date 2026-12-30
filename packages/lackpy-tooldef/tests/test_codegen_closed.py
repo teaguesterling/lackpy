@@ -70,6 +70,7 @@ def f(a: int = -3, b: str = "it's", c: float = 1.5) -> int:
     return a
 @tool
 def t() -> R:
+    f()
     return R()
 '''
     ir = build_tool_ir(load_source(src), "t")
