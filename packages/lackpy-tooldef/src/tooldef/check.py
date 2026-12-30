@@ -144,6 +144,8 @@ class Checker:
     def run(self) -> Report:
         for line, msg in self.defs.problems:
             self.diags.append(Diagnostic("import", msg, line, "module"))
+        for mod, line, msg in self.defs.toplevel:
+            self.diags.append(Diagnostic("toplevel", msg, line, mod))
         for d in self.defs.defs.values():
             self.where = d.name
             if d.name in RESERVED_NAMES:
