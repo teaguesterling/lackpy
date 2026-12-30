@@ -290,7 +290,7 @@ FREE_BUILTINS = {"list", "dict", "tuple", "bool", "float", "range", "sorted", "a
 
 
 # ---- stores: one kind, get / set / append ------------------------------------------------
-STORE_OPS = {"get": ("read", 0), "set": ("control", 1), "append": ("control", 1)}      # op -> (effect, argument count)
+STORE_OPS = {"get": ("read", 0), "set": ("control", 1), "append": ("control", 1)}      # op -> (kind, argument count); the first is not an effect (R78)
 
 
 def store_info(d):
@@ -326,7 +326,8 @@ def op_effect(d):
 
 
 def effect_of(defs, name, _seen=None):
-    """Highest effect of the ops and adapters a definition calls. None if it calls nothing effectful."""
+    """Highest effect of the ops and adapters a definition calls. None if it calls nothing effectful.
+    A store is not a device, so a store call adds nothing (R78)."""
     _seen = _seen if _seen is not None else set()
     d = defs.get(name)
     if d is None or name in _seen:
@@ -340,9 +341,6 @@ def effect_of(defs, name, _seen=None):
     for c in calls_in(d.node):
         n = callee(c)
         e = effect_of(defs, n, _seen) if n else None
-        sc = store_call(defs, c)
-        if sc and sc[1] in STORE_OPS:
-            e = STORE_OPS[sc[1]][0]
         if e is not None and (best is None or EFFECT_ORDER[e] > EFFECT_ORDER[best]):
             best = e
     if d.kind == "scope" or d.kind == "tool":

@@ -9,7 +9,7 @@ class ChatAnswer(Record):
     prompt_tokens: int
     reply_tokens: int
 
-@tool(effect="control", exit={"cut": 1})
+@tool(effect="infer", exit={"cut": 1})
 def chat(prompt: str, model: str = setting("chat.model", "llama3.2", env="CHAT_MODEL")) -> ChatAnswer:
     """One question and one whole answer, with no stream."""
     if len(prompt.strip()) == 0:

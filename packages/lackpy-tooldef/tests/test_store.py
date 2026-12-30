@@ -90,8 +90,9 @@ def t(a: int | None = None) -> int:
 # ---- IR: effect is computed --------------------------------------------------------
 def test_effect_follows_the_store_ops():
     assert ir_of("@tool\ndef t() -> int:\n    return count.get()\n")["effect"] == "read"
-    assert ir_of("@tool\ndef t() -> int:\n    count.set(1)\n    return 1\n")["effect"] == "control"
-    assert ir_of("@tool\ndef t() -> int:\n    saved.append('x')\n    return 1\n")["effect"] == "control"
+    # R78: a store is not a device, so a write does not raise the computed effect
+    assert ir_of("@tool\ndef t() -> int:\n    count.set(1)\n    return 1\n")["effect"] == "read"
+    assert ir_of("@tool\ndef t() -> int:\n    saved.append('x')\n    return 1\n")["effect"] == "read"
 
 
 def test_ir_lists_state_and_closure_holds_the_store_and_its_record():

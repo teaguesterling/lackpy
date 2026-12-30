@@ -25,7 +25,6 @@ def test_the_probe_head_is_clean():
     assert rules("@tool\ndef t(text: str) -> int:\n    return ask(text).n\n") == set()
 
 
-@pytest.mark.xfail(strict=True, reason="6.2.8 and R46: store access is not a device effect; set and append compute as control")
 def test_a_store_write_does_not_raise_the_computed_effect():
     src = ("log = store('log', list[str], default=[])\n"
            "@tool(effect='infer')\ndef t(text: str) -> int:\n    log.append(text)\n    return ask(text).n\n")
