@@ -150,3 +150,10 @@ def t(x: int) -> int:
 # --- all ten files ---------------------------------------------------------------------
 def test_fits_passes_check():
     assert check(load_file(FIT / "fits.py")) == []
+
+
+@pytest.mark.parametrize("call, ok", [('fail("k", "m")', True), ('fail("k", "m", status=404)', True), ('fail("k")', True),
+                                      ('fail("k", "m", 404)', False), ('fail("k", "m", code=1)', False), ('fail("k", "m", status=1, x=2)', False)])
+def test_fail_takes_a_kind_a_message_and_the_keyword_status(call, ok):
+    src = f"from tooldef import tool, fail\n@tool\ndef t(x: int) -> int:\n    if x > 0:\n        {call}\n    return x\n"
+    assert ("fail-form" not in {d.rule for d in check(load_source(src))}) is ok

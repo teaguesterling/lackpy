@@ -428,7 +428,11 @@ class Emit:
         if isinstance(v, ast.Call) and isinstance(v.func, ast.Name):
             n = v.func.id
             if n == "fail":
-                return f"{ind}throw new rt.ToolFail({', '.join(self.ex(a) for a in v.args)});"
+                a = [self.ex(x) for x in v.args]
+                st = next((self.ex(k.value) for k in v.keywords if k.arg == "status"), None)        # R85.2
+                if st is not None:
+                    a += ['""'] * (2 - len(a)) + [st]
+                return f"{ind}throw new rt.ToolFail({', '.join(a)});"
             if n in ("flag", "note"):
                 return f"{ind}ctx.{n}({', '.join(self.ex(a) for a in v.args)});"
             if n == "emit":

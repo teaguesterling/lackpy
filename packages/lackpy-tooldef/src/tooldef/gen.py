@@ -64,7 +64,7 @@ class Lower(ast.NodeTransformer):
         if isinstance(v, ast.Call) and isinstance(v.func, ast.Name):
             n = v.func.id
             if n == "fail":
-                return ast.Raise(exc=_call(_name("ToolFail"), v.args), cause=None)
+                return ast.Raise(exc=_call(_name("ToolFail"), v.args, v.keywords), cause=None)
             if n == "flag":
                 return ast.Expr(_call(_ctx_attr("flag"), v.args))
             if n == "note":

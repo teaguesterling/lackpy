@@ -13,5 +13,5 @@ def remove(name: str) -> Removed:
         flag("absent", f"{name} is not installed")
         return Removed(name=name, removed=False)
     if r.failed:
-        fail(r.kind, r.message)
+        fail(r.kind, r.message, status=r.status)
     return Removed(name=name, removed=True)

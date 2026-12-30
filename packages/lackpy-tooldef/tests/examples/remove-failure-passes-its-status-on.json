@@ -1,0 +1,39 @@
+{
+ "name": "remove-failure-passes-its-status-on",
+ "file": "remove",
+ "tool": "remove",
+ "params": {
+  "name": "m"
+ },
+ "replies": [
+  {
+   "method": "DELETE",
+   "path": "/delete",
+   "replies": [
+    {
+     "status": 500,
+     "body": {
+      "error": "disk"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "http",
+   "status": 500,
+   "message": "disk"
+  },
+  "log": [
+   {
+    "method": "DELETE",
+    "path": "/delete",
+    "json": {
+     "model": "m"
+    }
+   }
+  ]
+ }
+}

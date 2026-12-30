@@ -400,6 +400,9 @@ class Checker:
                 pass                                   # checked with its types in call()
             elif callee(n) == "attempt":
                 self.check_attempt(n)
+            elif callee(n) == "fail":                       # fail(kind, message, status=None), R74 and R85.2
+                if len(n.args) not in (1, 2) or any(k.arg != "status" for k in n.keywords) or len(n.keywords) > 1:
+                    self.add("fail-form", "fail takes a kind, a message, and the keyword status=", n)
             elif isinstance(f, ast.Attribute) and f.attr in MUTATING | {"get"}:
                 self.add("refused", f".{f.attr}() is refused (no mutation, no .get)", n)
             elif isinstance(f, ast.Attribute) and f.attr not in STR_METHODS | {"strip", "join"}:

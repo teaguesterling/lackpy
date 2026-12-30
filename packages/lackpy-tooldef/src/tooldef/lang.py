@@ -164,8 +164,8 @@ def secret(name):
 
 
 # ---- statements --------------------------------------------------------------------------------
-def fail(kind, message=""):
-    raise ToolFail(kind, message)
+def fail(kind, message="", status=None):
+    raise ToolFail(kind, message, status)
 
 
 def flag(kind, message):
