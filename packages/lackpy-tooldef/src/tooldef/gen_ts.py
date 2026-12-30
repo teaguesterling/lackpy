@@ -8,12 +8,14 @@ source passes a check first.
 Every function the module defines is async, and every call to one is awaited, so a binding can answer a request with
 `fetch`. Local variables are typed `any`; the exported record types, the parameters and the answer are typed.
 """
-import ast, json, keyword, pathlib
+import ast, json, keyword, pathlib, re
 
 from .ir import dict_to_node
 from .source import literal_value, unsafe_op_expr, safe_type, TOOLDEF_NAMES
 
 RT_TS = pathlib.Path(__file__).with_name("rt.ts")
+RT_JS = RT_TS.with_suffix(".js")          # rt.ts compiled once: the runtime of the no-build form
+RT_DTS = RT_TS.with_suffix(".d.ts")
 
 JS_RESERVED = set("""break case catch class const continue debugger default delete do else enum export extends false finally for
 function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static
@@ -35,7 +37,6 @@ BUILTINS = {"len": ("len", ("x",)), "str": ("str", ("x",)), "int": ("int", ("x",
             "range": ("range", None), "sorted": ("sorted", ("xs", "reverse")), "zip": ("zip", None), "list": ("list", ("x",)),
             "tuple": ("list", ("x",)), "part": ("part", ("data", "filename", "content_type"))}
 METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
-BOOL_CALLS = {"any", "all", "bool", "startswith", "endswith"}
 
 
 class Unsupported(ValueError):
@@ -138,23 +139,8 @@ class Emit:
         return f"_{p}{self.n}"
 
     # -- expressions
-    def boolish(self, e):
-        if isinstance(e, (ast.Compare, ast.BoolOp, ast.Name, ast.Attribute)):
-            return True
-        if isinstance(e, ast.UnaryOp):
-            return isinstance(e.op, ast.Not)
-        if isinstance(e, ast.Constant):
-            return isinstance(e.value, bool)
-        if isinstance(e, ast.Call):
-            f = e.func
-            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            d = self.defs.get(name)
-            return name in BOOL_CALLS or (d is not None and d.get("returns") == "bool")
-        return False
-
     def test(self, e):
-        s = self.ex(e)
-        return s if self.boolish(e) else f"rt.T({s})"
+        return self.ex(e)                                 # R73: the check makes every condition a bool
 
     def ex(self, e):
         m = getattr(self, "ex_" + type(e).__name__, None)
@@ -225,15 +211,7 @@ class Emit:
         return table[type(op)]
 
     def ex_BoolOp(self, e):
-        vals = e.values
-        if all(self.boolish(v) for v in vals):
-            return "(" + (" && " if isinstance(e.op, ast.And) else " || ").join(self.ex(v) for v in vals) + ")"
-        out = self.ex(vals[-1])
-        for v in reversed(vals[:-1]):                      # a and b: b if a is true, else a. Python returns an operand.
-            t = self.uid("t")
-            pick = f"rt.T({t}) ? {out} : {t}" if isinstance(e.op, ast.And) else f"rt.T({t}) ? {t} : {out}"
-            out = f"(await (async ({t}: any) => {pick})({self.ex(v)}))"
-        return out
+        return "(" + (" && " if isinstance(e.op, ast.And) else " || ").join(self.ex(v) for v in e.values) + ")"
 
     def ex_UnaryOp(self, e):
         if isinstance(e.op, ast.Not):
@@ -277,7 +255,7 @@ class Emit:
             body = f"if ({' && '.join(conds)}) {{ {out} }}" if conds else out
             src = first if i == 0 else self.ex(g.iter)
             out = f"for await (const {self.target(g.target, True)} of {src}) {{ {body} }}"
-        return (f"(await (async ({first}: any) => {{ const {r}: any[] = []; {out} return {r}; }})"
+        return (f"(await (async ({first}⟦: any⟧) => {{ const {r}⟦: any[]⟧ = []; {out} return {r}; }})"
                 f"({self.iter_expr(e.generators[0].iter)}))")
 
     def target(self, t, decl=False):
@@ -466,22 +444,22 @@ def _stmts(dicts):
 
 def _fn_params(d):
     """fn and scope parameters: a default is a literal node in d['defaults']."""
-    parts, pro = ["ctx: rt.Ctx"], []
+    parts, pro = ["ctx⟦: rt.Ctx⟧"], []
     for p in d["params"]:
         n, dflt = p["name"], d["defaults"].get(p["name"])
         if dflt is None:
-            parts.append(f"{n}: any")
+            parts.append(f"{n}⟦: any⟧")
         elif "setting" in p:
-            parts.append(f"{n}: any = _UNSET")
+            parts.append(f"{n}⟦: any⟧ = _UNSET")
             pro.append(f"  if ({n} === _UNSET) {n} = ctx.setting({_js(p['setting'])}, {_js(p['default'])});")
         else:
-            parts.append(f"{n}: any = {_js(literal_value(dict_to_node(dflt)))}")
+            parts.append(f"{n}⟦: any⟧ = {_js(literal_value(dict_to_node(dflt)))}")
     return ", ".join(parts), pro
 
 
 def _hoist(em, stmts, params):
     names = [n for n in em.stores_of(stmts) if n not in params]
-    return [f"  let {n}: any;" for n in names]
+    return [f"  let {n}⟦: any⟧;" for n in names]
 
 
 def gen_record(d, known):
@@ -494,10 +472,12 @@ def gen_record(d, known):
         init.append(f"  {f['name']}{'?' if has else ''}: {t};")
         defs.append("{name:%s,schema:%s,req:%s%s}" % (_js(f["name"]), s, "false" if has else "true", f",def:{_js(dflt)}" if has else ""))
     n = d["name"]
-    return (f"export interface {n} {{\n" + "\n".join(ifields) + "\n}\n"
-            f"export interface {n}Init {{\n" + "\n".join(init) + "\n}\n"
-            f"const _R_{n}: rt.RecDef = {{name:{_js(n)},fields:[{','.join(defs)}]}};\n"
-            f"export function {n}(kw: {n}Init): {n} {{ return rt.mkRec(_R_{n}, kw as any) as {n}; }}")
+    ifaces = (f"export interface {n} {{\n" + "\n".join(ifields) + "\n}\n"
+              f"export interface {n}Init {{\n" + "\n".join(init) + "\n}")
+    return (f"⟦{ifaces}⟧\n"
+            f"const _R_{n}⟦: rt.RecDef⟧ = {{name:{_js(n)},fields:[{','.join(defs)}]}};\n"
+            f"export function {n}(kw⟦: {n}Init⟧)⟦: {n}⟧ {{ return rt.mkRec(_R_{n}, kw⟦ as any⟧)⟦ as {n}⟧; }}",
+            ifaces + f"\nexport declare function {n}(kw: {n}Init): {n};")
 
 
 def gen_store(d, known):
@@ -526,8 +506,8 @@ def gen_op(d, em, known):
         opts.setdefault("stream", '"sse"')
     schema = _schema_of_item(ret, known)
     o = ", ".join(f"{k}: {v}" for k, v in opts.items())
-    params = "".join(f", {p['name']}: any" for p in d["params"])
-    return (f"async function {d['name']}(ctx: rt.Ctx{params}): Promise<any> {{\n"
+    params = "".join(f", {p['name']}⟦: any⟧" for p in d["params"])
+    return (f"async function {d['name']}(ctx⟦: rt.Ctx⟧{params})⟦: Promise<any>⟧ {{\n"
             f"  return await ctx.op({_js(d['method'])}, {_js(d['base'])}, {path}, {schema}, {{{o}}});\n}}")
 
 
@@ -535,7 +515,7 @@ def gen_fn(d, em):
     body = _stmts(d["body"])
     head, pro = _fn_params(d)
     hoist = _hoist(em, body, {p["name"] for p in d["params"]})
-    return "\n".join([f"async function {d['name']}({head}): Promise<any> {{"] + pro + hoist + [em.block(body, "  "), "  return null;", "}"])
+    return "\n".join([f"async function {d['name']}({head})⟦: Promise<any>⟧ {{"] + pro + hoist + [em.block(body, "  "), "  return null;", "}"])
 
 
 def gen_scope(d, em):
@@ -545,8 +525,8 @@ def gen_scope(d, em):
     pre, post = body[:i], body[i + 1:]
     head, pro = _fn_params(d)
     hoist = _hoist(em, body, {p["name"] for p in d["params"]})
-    return "\n".join([f"async function {d['name']}({head}): Promise<rt.Release> {{"] + pro + hoist
-                     + [em.block(pre, "  "), "  return async (_failed: boolean) => {", "    try {", em.block(post, "      "),
+    return "\n".join([f"async function {d['name']}({head})⟦: Promise<rt.Release>⟧ {{"] + pro + hoist
+                     + [em.block(pre, "  "), "  return async (_failed⟦: boolean⟧) => {", "    try {", em.block(post, "      "),
                         "    } catch (_e) {",
                         "      if (!(_e instanceof rt.ToolFail)) throw _e;",
                         "      if (!_failed) ctx.flag(_e.kind, _e.message);",
@@ -566,8 +546,13 @@ def gen_adapter(d, known):
     return f"  {d['name']}({', '.join(ps)}): {ret};"
 
 
-def generate_ts(t):
-    """tool IR -> source text of one TypeScript module with `run(svc, adapters, opts)`."""
+TARGET = "typescript"
+
+
+def _generate(t):
+    if t.get("targets") is not None and TARGET not in t["targets"]:          # R70
+        raise ValueError(f"tool {t.get('name')!r} does not list the target {TARGET!r} (its targets: {sorted(t['targets'])}); "
+                         "the TypeScript generator writes nothing for it")
     if t.get("check") != []:
         raise ValueError(f"{t.get('name')}: generate_ts() needs a tool whose check passed; check said {t.get('check')!r}")
     defs = t["defs"]
@@ -583,15 +568,20 @@ def generate_ts(t):
         kw = {k["arg"]: k["value"] for k in svc["node"]["keywords"]}
         errors = ast.literal_eval(ast.unparse(dict_to_node(kw["errors"]))) if "errors" in kw else {}
         timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
+    dts = ['import * as rt from "./rt.js";', "export declare const ToolFail: typeof rt.ToolFail;", "export type ToolFail = rt.ToolFail;"]
     parts = [f"// Generated by tooldef (TypeScript target) from the tool {name!r}. Do not edit.\n"
-             'import * as rt from "./rt.js";\n\nexport const ToolFail = rt.ToolFail;\nexport type ToolFail = rt.ToolFail;\n'
-             f"const _UNSET: any = Symbol(\"unset\");\nconst _ERRORS: Record<number, string> = {{{', '.join(f'{k}: {_js(v)}' for k, v in errors.items())}}};\n"
+             'import * as rt from "./rt.js";\n\nexport const ToolFail = rt.ToolFail;\n⟦export type ToolFail = rt.ToolFail;⟧\n'
+             f"const _UNSET⟦: any⟧ = Symbol(\"unset\");\nconst _ERRORS⟦: Record<number, string>⟧ = {{{', '.join(f'{k}: {_js(v)}' for k, v in errors.items())}}};\n"
              f"const _TIMEOUT = {timeout};"]
     for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
-        parts.append(gen_record(d, known))
+        code, decl = gen_record(d, known)
+        parts.append(code)
+        dts.append(decl)
     parts += [gen_store(d, known) for d in defs.values() if d["kind"] == "store"]
     adapters = [gen_adapter(d, known) for d in defs.values() if d["kind"] == "adapter"]
-    parts.append("export interface Adapters {\n" + "\n".join(adapters) + "\n}")
+    iface = "export interface Adapters {\n" + "\n".join(adapters) + "\n}"
+    parts.append(f"⟦{iface}⟧")
+    dts.append(iface)
     for d in defs.values():
         if d["kind"] == "op":
             parts.append(gen_op(d, em, known))
@@ -605,31 +595,33 @@ def generate_ts(t):
     for p in t["params"]:
         ty = _ty(p["type"], known)[0] if p.get("type") else "any"
         pfields.append(f"  {p['name']}{'' if p['required'] and 'setting' not in p else '?'}: {ty};")
-    parts.append("export interface Params {\n" + "\n".join(pfields) + "\n}")
+    iface = "export interface Params {\n" + "\n".join(pfields) + "\n}"
+    parts.append(f"⟦{iface}⟧")
+    dts.append(iface)
     if t["native"]:
-        parts.append(f"async function {name}(ctx: rt.Ctx, ..._: any[]): Promise<any> {{\n"
+        parts.append(f"async function {name}(ctx⟦: rt.Ctx⟧, ..._⟦: any[]⟧)⟦: Promise<any>⟧ {{\n"
                      "  throw new rt.ToolFail(\"native\", \"header-only tool: the body is hand-written per target\");\n}")
     else:
         body = _stmts(t["body"])
         stream = any(isinstance(x, ast.Call) and getattr(x.func, "id", "") == "emit" for s in body for x in ast.walk(s))
         em.streaming = stream
-        head = ", ".join(["ctx: rt.Ctx"] + [f"{p['name']}: any" for p in t["params"]])
+        head = ", ".join(["ctx⟦: rt.Ctx⟧"] + [f"{p['name']}⟦: any⟧" for p in t["params"]])
         hoist = _hoist(em, body, {p["name"] for p in t["params"]})
-        lines = [f"async function {name}({head}): Promise<any> {{"] + (["  const _out: any[] = [];"] if stream else []) + hoist
+        lines = [f"async function {name}({head})⟦: Promise<any>⟧ {{"] + (["  const _out⟦: any[]⟧ = [];"] if stream else []) + hoist
         lines += [em.block(body, "  "), "  return _out;" if stream else "  return null;", "}"]
         parts.append("\n".join(lines))
     spec = [[p["name"], p["required"], p["default"], p.get("setting")] for p in t["params"]]
-    parts.append(f'''const _PARAMS: [string, boolean, unknown, string | null][] = {_js(spec)};
+    parts.append(f'''const _PARAMS⟦: [string, boolean, unknown, string | null][]⟧ = {_js(spec)};
 export const TOOL = {_js(name)};
 
-export interface RunOpts extends rt.RunOptions {{
+⟦export interface RunOpts extends rt.RunOptions {{
   params: Params;
-}}
+}}⟧
 
-export async function run(svc: rt.Svc, adapters: Adapters | null, opts: RunOpts): Promise<rt.Outcome<{ret_t}>> {{
+export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, opts⟦: RunOpts⟧)⟦: Promise<rt.Outcome<{ret_t}>>⟧ {{
   const ctx = new rt.Ctx(svc, adapters, opts, _ERRORS, _TIMEOUT);
-  const given: Record<string, any> = {{ ...opts.params }};
-  const kw: any[] = [];
+  const given⟦: Record<string, any>⟧ = {{ ...opts.params }};
+  const kw⟦: any[]⟧ = [];
   for (const [pname, required, dflt, setting] of _PARAMS) {{
     if (pname in given) {{
       kw.push(given[pname]);
@@ -639,9 +631,9 @@ export async function run(svc: rt.Svc, adapters: Adapters | null, opts: RunOpts)
     else kw.push(dflt);
   }}
   if (Object.keys(given).length) throw new TypeError(`unknown arguments ${{Object.keys(given).sort().join(", ")}}`);
-  let out: any;
+  let out⟦: any⟧;
   try {{
-    out = await (({name}) as (...a: any[]) => Promise<any>)(ctx, ...kw);
+    out = await (({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw);
   }} catch (e) {{
     if (e instanceof rt.PyIndexError) throw new rt.ToolFail("index", e.message);
     throw e;
@@ -649,4 +641,21 @@ export async function run(svc: rt.Svc, adapters: Adapters | null, opts: RunOpts)
   return {{ value: out, json: rt.toJson(out), flags: ctx.flags, notes: ctx.notes }};
 }}
 ''')
-    return "\n\n".join(parts) + "\n"
+    dts.append("export declare const TOOL: string;")
+    dts.append(f"export declare function run(svc: rt.Svc, adapters: Adapters | null, opts: RunOpts): Promise<rt.Outcome<{ret_t}>>;")
+    return "\n\n".join(parts) + "\n", "\n".join(dts) + "\n"
+
+
+_MARK = re.compile("⟦(.*?)⟧", re.S)
+
+
+def generate_ts_files(t):
+    """tool IR -> the two forms of R71, written here with no compiler: `ts` (the checked module), and `js` with `d.ts`
+    (the no-build ES module and its declarations). All three import `./rt.js`; see RT_JS and RT_DTS."""
+    text, dts = _generate(t)
+    return {"ts": _MARK.sub(r"\1", text), "js": _MARK.sub("", text), "d.ts": dts}
+
+
+def generate_ts(t):
+    """tool IR -> source text of the checked TypeScript module with `run(svc, adapters, opts)`."""
+    return generate_ts_files(t)["ts"]

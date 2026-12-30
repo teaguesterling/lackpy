@@ -5,6 +5,9 @@
  "params": {
   "prompt": "a cat"
  },
+ "targets": [
+  "python"
+ ],
  "replies": [],
  "adapters": {},
  "expect": {

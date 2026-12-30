@@ -20,6 +20,11 @@ def example_files():
     return sorted(EXAMPLES.glob("*.json"))
 
 
+def applies(ex, target):
+    """An example may name the targets it applies to (R70); with no `targets` it applies to all."""
+    return ex.get("targets") is None or target in ex["targets"]
+
+
 def load_example(path):
     return json.loads(pathlib.Path(path).read_text())
 

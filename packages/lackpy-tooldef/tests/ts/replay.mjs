@@ -70,6 +70,7 @@ function adapter(spec, log) {
 const out = {};
 for (const file of readdirSync(exDir).filter((f) => f.endsWith(".json")).sort()) {
   const ex = JSON.parse(readFileSync(path.join(exDir, file), "utf8"));
+  if (ex.targets && !ex.targets.includes("typescript")) continue;
   const mod = await import(pathToFileURL(path.join(modDir, `${ex.tool}.js`)).href);
   const log = [];
   const svc = new ReplaySvc(ex.replies, log);

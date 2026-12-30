@@ -1,0 +1,530 @@
+// Runtime for generated TypeScript tool modules. No dependency: ES2022 and the platform only.
+// Python is the reference. Each helper here means what the Python of src/tooldef/rt.py means.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// ---- failures ------------------------------------------------------------------------------------
+export class ToolFail extends Error {
+    kind;
+    status;
+    constructor(kind, message = "", status = null) {
+        super(`${kind}: ${message}`);
+        this.name = "ToolFail";
+        this.kind = kind;
+        this.message = message;
+        this.status = status;
+    }
+}
+/** Thrown by a store binding. `tooldefKind` becomes the kind of the ToolFail (store, locked, conflict, offline). */
+export class StoreError extends Error {
+    tooldefKind;
+    constructor(kind, message = "") {
+        super(message);
+        this.tooldefKind = kind;
+    }
+}
+/** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
+export class PyIndexError extends Error {
+}
+// ---- Python meaning: equality, order, truth, text -------------------------------------------------
+export function pyType(v) {
+    if (v === null || v === undefined)
+        return "NoneType";
+    if (typeof v === "boolean")
+        return "bool";
+    if (typeof v === "number")
+        return Number.isInteger(v) ? "int" : "float";
+    if (typeof v === "string")
+        return "str";
+    if (Array.isArray(v))
+        return "list";
+    if (v instanceof Uint8Array)
+        return "bytes";
+    return "dict";
+}
+export function eq(a, b) {
+    if (a === undefined)
+        a = null;
+    if (b === undefined)
+        b = null;
+    if (a === b)
+        return true;
+    if (Array.isArray(a))
+        return Array.isArray(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
+    if (a instanceof Uint8Array)
+        return b instanceof Uint8Array && a.length === b.length && a.every((x, i) => x === b[i]);
+    if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && !Array.isArray(b)) {
+        const ka = Object.keys(a), kb = Object.keys(b);
+        return ka.length === kb.length && ka.every((k) => k in b && eq(a[k], b[k]));
+    }
+    return false;
+}
+export function T(v) {
+    if (v === null || v === undefined || v === false || v === 0 || v === "")
+        return false;
+    if (Array.isArray(v) || v instanceof Uint8Array)
+        return v.length > 0;
+    if (typeof v === "object")
+        return Object.keys(v).length > 0;
+    return true;
+}
+function cps(s) {
+    return Array.from(s, (c) => c.codePointAt(0));
+}
+/** Python order: numbers by value, strings and lists by code point, anything else is a TypeError. */
+export function cmp(a, b) {
+    const num = (x) => typeof x === "number" || typeof x === "boolean";
+    if (num(a) && num(b))
+        return Number(a) < Number(b) ? -1 : Number(a) > Number(b) ? 1 : 0;
+    if (typeof a === "string" && typeof b === "string") {
+        const x = cps(a), y = cps(b);
+        for (let i = 0; i < Math.min(x.length, y.length); i++)
+            if (x[i] !== y[i])
+                return x[i] < y[i] ? -1 : 1;
+        return x.length - y.length < 0 ? -1 : x.length > y.length ? 1 : 0;
+    }
+    if (Array.isArray(a) && Array.isArray(b)) {
+        for (let i = 0; i < Math.min(a.length, b.length); i++) {
+            if (!eq(a[i], b[i]))
+                return cmp(a[i], b[i]);
+        }
+        return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
+    }
+    throw new TypeError(`'<' not supported between ${pyType(a)} and ${pyType(b)}`);
+}
+export const lt = (a, b) => cmp(a, b) < 0;
+export const le = (a, b) => cmp(a, b) <= 0;
+export const gt = (a, b) => cmp(a, b) > 0;
+export const ge = (a, b) => cmp(a, b) >= 0;
+export function contains(c, x) {
+    if (typeof c === "string") {
+        if (typeof x !== "string")
+            throw new TypeError("'in <string>' requires string as left operand");
+        return c.includes(x);
+    }
+    if (Array.isArray(c))
+        return c.some((y) => eq(x, y));
+    if (c !== null && typeof c === "object")
+        return typeof x === "string" && Object.prototype.hasOwnProperty.call(c, x);
+    throw new TypeError(`argument of type '${pyType(c)}' is not iterable`);
+}
+export function repr(v) {
+    if (v === null || v === undefined)
+        return "None";
+    if (typeof v === "boolean")
+        return v ? "True" : "False";
+    if (typeof v === "number")
+        return String(v);
+    if (typeof v === "string") {
+        const q = v.includes("'") && !v.includes('"') ? '"' : "'";
+        const body = v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+        return q + (q === "'" ? body.replace(/'/g, "\\'") : body) + q;
+    }
+    if (Array.isArray(v))
+        return "[" + v.map(repr).join(", ") + "]";
+    if (v instanceof Uint8Array)
+        return "b" + repr(String.fromCharCode(...v));
+    return "{" + Object.entries(v).map(([k, x]) => `${repr(k)}: ${repr(x)}`).join(", ") + "}";
+}
+export function str(v) {
+    return typeof v === "string" ? v : repr(v);
+}
+export function len(x) {
+    if (typeof x === "string")
+        return Array.from(x).length; // code points, as Python
+    if (Array.isArray(x) || x instanceof Uint8Array)
+        return x.length;
+    if (x !== null && typeof x === "object")
+        return Object.keys(x).length;
+    throw new TypeError(`object of type '${pyType(x)}' has no len()`);
+}
+// ---- Python meaning: arithmetic -------------------------------------------------------------------
+export function add(a, b) {
+    if (Array.isArray(a) && Array.isArray(b))
+        return a.concat(b);
+    if (typeof a === "string" && typeof b === "string")
+        return a + b;
+    if (typeof a === "number" && typeof b === "number")
+        return a + b;
+    throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
+}
+export function mul(a, b) {
+    if (typeof a === "number" && typeof b === "number")
+        return a * b;
+    const [s, n] = typeof b === "number" ? [a, b] : [b, a];
+    if (typeof n === "number" && typeof s === "string")
+        return n > 0 ? s.repeat(n) : "";
+    if (typeof n === "number" && Array.isArray(s))
+        return Array.from({ length: Math.max(0, n) }, () => s).flat();
+    throw new TypeError(`unsupported operand type(s) for *: '${pyType(a)}' and '${pyType(b)}'`);
+}
+export function floordiv(a, b) {
+    if (b === 0)
+        throw new RangeError("integer division or modulo by zero");
+    return Math.floor(a / b);
+}
+export function mod(a, b) {
+    if (b === 0)
+        throw new RangeError("integer division or modulo by zero");
+    return a - b * Math.floor(a / b);
+}
+export function sub(c, i) {
+    if (Array.isArray(c) || typeof c === "string") {
+        const items = typeof c === "string" ? Array.from(c) : c;
+        const k = i < 0 ? items.length + i : i;
+        if (!Number.isInteger(k) || k < 0 || k >= items.length)
+            throw new PyIndexError(`${pyType(c)} index out of range`);
+        return items[k];
+    }
+    if (c !== null && typeof c === "object" && !(c instanceof Uint8Array)) {
+        if (!Object.prototype.hasOwnProperty.call(c, i))
+            throw new RangeError(`KeyError: ${repr(i)}`);
+        return c[i];
+    }
+    throw new TypeError(`'${pyType(c)}' object is not subscriptable`);
+}
+// ---- built-ins of the subset ----------------------------------------------------------------------
+export function coalesce(a, b) {
+    return a !== null && a !== undefined ? a : b;
+}
+export function unique(xs) {
+    const out = [];
+    for (const x of xs)
+        if (!out.some((y) => eq(x, y)))
+            out.push(x);
+    return out;
+}
+export function sort_by(xs, field, reverse = false) {
+    // Array.prototype.sort is stable. With reverse, equal items keep their order, as Python's sorted(reverse=True).
+    return [...xs].sort((a, b) => (reverse ? -cmp(a[field], b[field]) : cmp(a[field], b[field])));
+}
+export function sorted(xs, reverse = false) {
+    return [...xs].sort((a, b) => (reverse ? -cmp(a, b) : cmp(a, b)));
+}
+export function ints(text) {
+    const runs = text.match(/[0-9]+/g) ?? [];
+    if (runs.some((r) => r.length > 15))
+        throw new ToolFail("value", "a run of more than 15 digits");
+    return runs.map((r) => parseInt(r, 10));
+}
+export function pad(n, width) {
+    const s = str(n);
+    if (s.length >= width)
+        return s;
+    const sign = s[0] === "+" || s[0] === "-" ? s[0] : "";
+    return sign + "0".repeat(width - s.length) + s.slice(sign.length);
+}
+/** The local date, minus daysAgo, as YYYY-MM-DD. `today` pins the date. */
+export function isoDate(daysAgo = 0, today = null) {
+    const now = new Date();
+    const base = today ? new Date(`${today}T00:00:00Z`) : new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    base.setUTCDate(base.getUTCDate() - daysAgo);
+    return base.toISOString().slice(0, 10);
+}
+export function entries(d) {
+    return Object.entries(d).map(([key, value]) => ({ key, value }));
+}
+export function enumerate(xs) {
+    return xs.map((x, i) => [i, x]);
+}
+export function zip(...xs) {
+    const n = Math.min(...xs.map((x) => x.length));
+    return Array.from({ length: n }, (_, i) => xs.map((x) => x[i]));
+}
+export function range(a, b, step = 1) {
+    const [lo, hi] = b === undefined ? [0, a] : [a, b];
+    const out = [];
+    for (let i = lo; step > 0 ? i < hi : i > hi; i += step)
+        out.push(i);
+    return out;
+}
+export function min(...xs) {
+    const items = xs.length === 1 && Array.isArray(xs[0]) ? xs[0] : xs;
+    if (items.length === 0)
+        throw new RangeError("min() arg is an empty sequence");
+    return items.reduce((a, b) => (cmp(b, a) < 0 ? b : a));
+}
+export function max(...xs) {
+    const items = xs.length === 1 && Array.isArray(xs[0]) ? xs[0] : xs;
+    if (items.length === 0)
+        throw new RangeError("max() arg is an empty sequence");
+    return items.reduce((a, b) => (cmp(b, a) > 0 ? b : a));
+}
+export function sum(xs) {
+    return xs.reduce((a, b) => a + b, 0);
+}
+export const any = (xs) => xs.some(T);
+export const all = (xs) => xs.every(T);
+export const abs = (x) => Math.abs(x);
+export function round(x, digits) {
+    const f = 10 ** (digits ?? 0);
+    const y = x * f, r = Math.round(y);
+    const v = Math.abs(y % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+    return v / f;
+}
+export function int(x) {
+    if (typeof x === "boolean")
+        return x ? 1 : 0;
+    if (typeof x === "number")
+        return Math.trunc(x);
+    if (typeof x === "string" && /^\s*[+-]?[0-9]+\s*$/.test(x))
+        return parseInt(x, 10);
+    throw new RangeError(`invalid literal for int(): ${repr(x)}`);
+}
+export const float = (x) => (typeof x === "string" ? Number(x) : Number(x));
+export const bool = (x) => T(x);
+export const list = (xs) => (typeof xs === "string" ? Array.from(xs) : Array.from(xs));
+// str methods. Whitespace is Python's set, not JavaScript's.
+const WS = "\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const WS_RUN = new RegExp(`[${WS}]+`);
+export const strip = (s) => s.replace(new RegExp(`^[${WS}]+|[${WS}]+$`, "g"), "");
+export const lower = (s) => s.toLowerCase();
+export const startswith = (s, p) => s.startsWith(p);
+export const endswith = (s, p) => s.endsWith(p);
+export function split(s, sep) {
+    if (sep === undefined || sep === null)
+        return strip(s) === "" ? [] : strip(s).split(WS_RUN);
+    if (sep === "")
+        throw new RangeError("empty separator");
+    return s.split(sep);
+}
+export const join = (sep, xs) => xs.join(sep);
+export function part(data, filename = null, content_type = null) {
+    return { data, filename, content_type };
+}
+/** urllib.parse.quote(str(v), safe=""): keeps A-Z a-z 0-9 _ . - ~ and encodes everything else as UTF-8 percent bytes. */
+export function q(v) {
+    return encodeURIComponent(str(v)).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+export function toJson(v) {
+    if (Array.isArray(v))
+        return v.map(toJson);
+    if (v instanceof Uint8Array || v === null || typeof v !== "object")
+        return v === undefined ? null : v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toJson(x)]));
+}
+const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+/** A record: every declared field, defaults applied. A missing required field is a TypeError, as in Python. */
+export function mkRec(def, kw) {
+    const out = {};
+    for (const f of def.fields) {
+        if (f.name in kw)
+            out[f.name] = kw[f.name];
+        else if (f.req)
+            throw new TypeError(`${def.name}: field '${f.name}' is required`);
+        else
+            out[f.name] = clone(f.def);
+    }
+    const extra = Object.keys(kw).filter((k) => !def.fields.some((f) => f.name === k));
+    if (extra.length)
+        throw new TypeError(`${def.name}: unknown fields ${repr(extra.sort())}`);
+    return out;
+}
+/** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
+export function decode(s, v, where = "reply") {
+    const bad = (why) => {
+        throw new ToolFail("protocol", `${where}: ${why}`);
+    };
+    switch (s.k) {
+        case "json":
+            return v;
+        case "opt":
+            return v === null || v === undefined ? null : decode(s.of, v, where);
+        case "list":
+            if (!Array.isArray(v))
+                bad(`expected a list, got ${pyType(v)}`);
+            return v.map((x) => decode(s.of, x, `${where}[]`));
+        case "dict":
+            if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array)
+                bad(`expected an object, got ${pyType(v)}`);
+            return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decode(s.of, x, `${where}.${k}`)]));
+        case "lit":
+            if (!s.of.some((x) => x === v))
+                bad(`${repr(v)} is not one of ${repr(s.of)}`);
+            return v;
+        case "rec": {
+            const rec = s.rec();
+            if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array) {
+                bad(`expected an object for ${rec.name}, got ${pyType(v)}`);
+            }
+            const kw = {};
+            for (const f of rec.fields) {
+                if (f.name in v)
+                    kw[f.name] = decode(f.schema, v[f.name], `${where}.${f.name}`);
+                else if (f.req)
+                    bad(`${rec.name}.${f.name} is missing`);
+            }
+            return mkRec(rec, kw);
+        }
+        case "int":
+            if (typeof v === "boolean")
+                bad("expected int, got bool");
+            if (typeof v !== "number")
+                bad(`expected int, got ${pyType(v)}`);
+            if (!Number.isInteger(v))
+                bad(`expected a whole number, got ${v}`); // R72
+            if (Math.abs(v) > 2 ** 53)
+                bad(`${v} is beyond 2**53`);
+            return v;
+        case "float":
+            if (typeof v !== "number")
+                bad(`expected float, got ${pyType(v)}`);
+            return v;
+        case "bool":
+            if (typeof v !== "boolean")
+                bad(`expected bool, got ${pyType(v)}`);
+            return v;
+        case "str":
+            if (typeof v !== "string")
+                bad(`expected str, got ${pyType(v)}`);
+            return v;
+        case "bytes":
+            if (!(v instanceof Uint8Array))
+                bad(`expected bytes, got ${pyType(v)}`);
+            return v;
+    }
+}
+export async function attempt(thunk) {
+    try {
+        return { ok: true, failed: false, value: await thunk(), kind: null, message: null, status: null };
+    }
+    catch (e) {
+        if (e instanceof ToolFail)
+            return { ok: false, failed: true, value: null, kind: e.kind, message: e.message, status: e.status };
+        throw e;
+    }
+}
+/** What a tool file says about one store. */
+export class StoreDecl {
+    name;
+    schema;
+    def;
+    per;
+    isList;
+    constructor(name, schema, def, per) {
+        this.name = name;
+        this.schema = schema;
+        this.def = def;
+        this.per = per;
+        this.isList = schema.k === "list";
+    }
+}
+export class Bound {
+    decl;
+    binding;
+    constructor(decl, binding) {
+        this.decl = decl;
+        this.binding = binding;
+    }
+    async run(fn) {
+        if (!this.binding)
+            throw new ToolFail("store", `no store binding was given for ${repr(this.decl.name)}`);
+        try {
+            return await fn(this.binding);
+        }
+        catch (e) {
+            if (e instanceof ToolFail)
+                throw e;
+            if (e instanceof StoreError)
+                throw new ToolFail(e.tooldefKind, `${this.decl.name}: ${e.message}`);
+            throw e;
+        }
+    }
+    async get() {
+        const raw = await this.run((b) => b.get(this.decl.name, this.decl.per, this.decl.isList));
+        return raw === null || raw === undefined ? clone(this.decl.def) : decode(this.decl.schema, raw, this.decl.name);
+    }
+    async set(value) {
+        await this.run((b) => b.set(this.decl.name, this.decl.per, toJson(value), this.decl.isList));
+    }
+    async append(item) {
+        await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+    }
+}
+// ---- context -------------------------------------------------------------------------------------
+export class Ctx {
+    svc;
+    adapters;
+    errors;
+    timeout;
+    flags = [];
+    notes = [];
+    settings;
+    clock;
+    sleep;
+    stores;
+    today;
+    constructor(svc, adapters, opts, errors, timeout) {
+        this.svc = svc;
+        this.adapters = adapters;
+        this.errors = errors;
+        this.timeout = timeout;
+        this.settings = opts.settings ?? {};
+        this.clock = opts.clock ?? (() => performance.now() / 1000);
+        this.sleep = opts.sleep ?? ((s) => new Promise((r) => setTimeout(r, s * 1000)));
+        this.stores = opts.stores;
+        this.today = opts.today ?? null;
+    }
+    iso_date(daysAgo = 0) {
+        return isoDate(daysAgo, this.today);
+    }
+    flag(kind, message) {
+        this.flags.push({ kind, message });
+    }
+    note(text) {
+        this.notes.push(text);
+    }
+    store(decl) {
+        return new Bound(decl, this.stores);
+    }
+    setting(name, dflt) {
+        return name in this.settings ? this.settings[name] : dflt;
+    }
+    async *every(interval, timeout) {
+        const start = this.clock();
+        for (;;) {
+            const elapsed = Math.trunc(this.clock() - start);
+            yield { elapsed };
+            if (elapsed >= timeout)
+                return;
+            await this.sleep(interval);
+        }
+    }
+    async op(method, base, path, returns, o = {}) {
+        const req = {
+            method, base, path, query: o.query ?? null, json: toJson(o.json ?? null), multipart: o.multipart ?? null,
+            headers: o.headers ?? null, timeout: o.timeout || this.timeout, stream: o.stream ?? null,
+        };
+        let reply;
+        try {
+            reply = await this.svc.request(req);
+        }
+        catch (e) {
+            if (e && (e.name === "TimeoutError" || e.name === "AbortError"))
+                throw new ToolFail("timeout", String(e.message ?? e));
+            throw new ToolFail("unreachable", String(e?.message ?? e));
+        }
+        let body = reply.body;
+        if (!(reply.status >= 200 && reply.status < 300)) {
+            throw new ToolFail(this.errors[reply.status] ?? "http", `${method} ${path}: HTTP ${reply.status}`, reply.status);
+        }
+        if (o.stream)
+            return this.events(body, returns, o.done);
+        if (returns.k === "bytes")
+            return body;
+        if (o.unwrap !== undefined && o.unwrap !== null) {
+            const keys = typeof o.unwrap === "string" ? [o.unwrap] : o.unwrap;
+            const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && k in body);
+            if (hit !== undefined)
+                body = body[hit];
+            else if (!o.unwrap_optional)
+                throw new ToolFail("protocol", `${path}: none of ${repr(keys)} in the reply`);
+        }
+        return decode(returns, body, path);
+    }
+    async *events(events, item, done) {
+        for await (const ev of events) {
+            if (eq(ev, done ?? "[DONE]"))
+                return;
+            yield decode(item, ev, "event");
+        }
+    }
+}

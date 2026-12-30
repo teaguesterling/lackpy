@@ -1,0 +1,66 @@
+{
+ "name": "fits-int-at-2-pow-53-is-accepted",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/m/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": false,
+      "npu_required": 9007199254740992,
+      "npu_available": 90
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": {
+   "model": "m",
+   "loaded": false,
+   "fits": true,
+   "need": 9007199254740992,
+   "free": 90,
+   "unloads": [
+    "another model"
+   ]
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/m/unload_candidate"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ]
+ }
+}

@@ -48,6 +48,7 @@ recorded result, so every target is held to the same cases. The file holds no Py
  "params": {"limit": 3},                              // arguments; {"$bytes": "text"} is bytes, one byte for each character
  "settings": {"load.timeout": 6},                     // optional: setting values
  "today": "2026-01-07",                               // optional: pins iso_date
+ "targets": ["python"],                              // optional: the targets the example is for (default: all)
  "clock": "fake",                                     // optional: a clock at 0 that sleep() moves, and nothing else
  "store_before": {"saved-models": ["b"]},             // optional: values by store name
  "no_store": true,                                    // optional: give run() no store binding
@@ -73,8 +74,15 @@ and a header-only tool has an example with no replies (R15).
 
 ## The TypeScript target
 
-`generate_ts(ir)` writes one module for a tool. It imports `./rt.js` (the hand-written `src/tooldef/rt.ts`; copy it beside the
-module) and exports the record types, `Params`, `Adapters` and
+`generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
+no-build ES module; and `d.ts`, the declarations of the `js` form. Each imports `./rt.js`. Copy `rt.ts` beside the `ts` form,
+and `rt.js` with `rt.d.ts` beside the `js` form. `rt.ts` is the source; `rt.js` and `rt.d.ts` are its build and are committed
+(a test fails when they differ from the compiler's output). `generate_ts(ir)` gives the `ts` text.
+
+A tool whose `targets` does not list `typescript` is refused with a diagnostic, and no stub is written (R70). The Python
+generator does the same for `python`. An example may carry `"targets": [...]`; the header-only native example is Python only.
+
+The module exports the record types, `Params`, `Adapters` and
 
 ```ts
 run(svc: Svc, adapters: Adapters | null, opts: { params: Params, settings?, clock?, sleep?, stores?, today? })
@@ -84,15 +92,18 @@ run(svc: Svc, adapters: Adapters | null, opts: { params: Params, settings?, cloc
 `svc.request(req)` answers `{status, body}`; a browser binds it to `fetch`. A stream reply is an iterable or async iterable
 of events. `stores` is `{get, set, append}`. A scope adapter returns a function that takes `failed` and releases it.
 Python is the reference: `rt.ts` gives `//`, `%`, `==`, `in`, `+` on lists, `len`, `sort_by`, string order, `str()` and
-`urllib.parse.quote` the Python meaning. The two languages differ in these places, which nothing here removes:
+`urllib.parse.quote` the Python meaning. An `int` from a service is a whole number of magnitude at most 2**53 in every target
+(R72): `3.0` is accepted as `3`, anything else fails with kind `protocol`. A condition is a `bool` (R73), so JavaScript truth is
+Python truth. The two languages still differ here:
 
-- JSON has no int/float distinction in JavaScript, so `3.0` passes as an `int` and prints as `3`; an integer beyond 2**53 is not exact.
 - A dict with integer-like keys is re-ordered by the JavaScript engine.
-- A record is a plain object: an empty one is falsy, and `repr` of a record has no class name.
-- `and`/`or`/`if` on a name or an attribute use JavaScript truth, which the check allows only for a bool.
+- A float with a whole value prints as an int (`str(3.0)` gives `3`).
+- A record is a plain object: `repr` of a record has no class name.
+- `fail(kind, message)` makes a new failure with no status (R74); both targets agree.
 
-The tests need `node` and a TypeScript compiler, for the tests only. Node 18 cannot strip types, so each module is compiled first.
-Put `tsc` on `PATH`, or set `TOOLDEF_TSC`. Without them `tests/test_examples_ts.py` skips with that reason.
+The tests need `node` and a TypeScript compiler, for the tests only: put `tsc` on `PATH`, or set `TOOLDEF_TSC`. The `ts` form is
+type-checked, the examples replay on the `js` form, and a small consumer checks the `d.ts`. Without the tools the TypeScript
+tests skip with that reason.
 
 ## Tests
 

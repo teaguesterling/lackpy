@@ -366,7 +366,9 @@ export function decode(s: Schema, v: any, where = "reply"): any {
     }
     case "int":
       if (typeof v === "boolean") bad("expected int, got bool");
-      if (typeof v !== "number" || !Number.isInteger(v)) bad(`expected int, got ${pyType(v)}`);
+      if (typeof v !== "number") bad(`expected int, got ${pyType(v)}`);
+      if (!Number.isInteger(v)) bad(`expected a whole number, got ${v}`);       // R72
+      if (Math.abs(v) > 2 ** 53) bad(`${v} is beyond 2**53`);
       return v;
     case "float":
       if (typeof v !== "number") bad(`expected float, got ${pyType(v)}`);
