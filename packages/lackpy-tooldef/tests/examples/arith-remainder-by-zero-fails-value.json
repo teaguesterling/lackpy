@@ -1,0 +1,17 @@
+{
+ "name": "arith-remainder-by-zero-fails-value",
+ "file": "arith",
+ "tool": "remainder",
+ "params": {
+  "a": 1,
+  "b": 0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "value"
+  },
+  "log": []
+ }
+}

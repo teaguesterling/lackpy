@@ -26,6 +26,8 @@ export class StoreError extends Error {
 
 /** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
 export class PyIndexError extends Error {}
+/** The analogue of Python's ZeroDivisionError (R79) and of a result out of range (R80): run() turns it into a ToolFail of kind `value`. */
+export class PyValueError extends Error {}
 
 // ---- the service object --------------------------------------------------------------------------
 export interface Part { data: Uint8Array; filename: string | null; content_type: string | null }
@@ -168,11 +170,11 @@ export function mul(a: any, b: any): any {
   throw new TypeError(`unsupported operand type(s) for *: '${pyType(a)}' and '${pyType(b)}'`);
 }
 export function floordiv(a: number, b: number): number {      // rounds toward minus infinity
-  if (b === 0) throw new RangeError("integer division or modulo by zero");
+  if (b === 0) throw new PyValueError("integer division or modulo by zero");
   return Math.floor(a / b);
 }
 export function mod(a: number, b: number): number {           // the sign follows the divisor
-  if (b === 0) throw new RangeError("integer division or modulo by zero");
+  if (b === 0) throw new PyValueError("integer division or modulo by zero");
   return a - b * Math.floor(a / b);
 }
 export function sub(c: any, i: any): any {                    // c[i]

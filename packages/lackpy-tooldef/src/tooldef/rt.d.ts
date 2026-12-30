@@ -11,6 +11,9 @@ export declare class StoreError extends Error {
 /** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
 export declare class PyIndexError extends Error {
 }
+/** The analogue of Python's ZeroDivisionError (R79) and of a result out of range (R80): run() turns it into a ToolFail of kind `value`. */
+export declare class PyValueError extends Error {
+}
 export interface Part {
     data: Uint8Array;
     filename: string | null;

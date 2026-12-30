@@ -133,6 +133,8 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
                 out = ctx.emitted
         except IndexError as e:
             raise ToolFail("index", str(e))
+        except ZeroDivisionError as e:                     # R79: a value that an operation cannot take
+            raise ToolFail("value", str(e))
     finally:
         lang._CTX.reset(token)
     return {"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}

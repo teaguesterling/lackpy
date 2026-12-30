@@ -31,11 +31,11 @@ def test_a_store_write_does_not_raise_the_computed_effect():
     assert "effect" not in rules(src)
 
 
-@pytest.mark.xfail(strict=True, reason="7.2.5 and 8.4.3: a failure of the tool is a ToolFail with a kind; zero division escapes raw")
 def test_floor_division_by_zero_is_a_tool_failure_not_a_raw_exception():
     mod = load_module(generate(build_tool_ir(load_source("from tooldef import tool\n@tool\ndef t(a: int, b: int) -> int:\n    return a // b\n"), "t")))
-    with pytest.raises(mod.ToolFail):
+    with pytest.raises(mod.ToolFail) as e:
         mod.run(None, None, a=1, b=0)
+    assert e.value.kind == "value"          # R79
 
 
 @pytest.mark.xfail(strict=True, reason="4.3: logic cannot read inside Json; the checker accepts .attr and [key] on it")

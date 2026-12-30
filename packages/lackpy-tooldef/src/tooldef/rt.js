@@ -24,6 +24,9 @@ export class StoreError extends Error {
 /** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
 export class PyIndexError extends Error {
 }
+/** The analogue of Python's ZeroDivisionError (R79) and of a result out of range (R80): run() turns it into a ToolFail of kind `value`. */
+export class PyValueError extends Error {
+}
 // ---- Python meaning: equality, order, truth, text -------------------------------------------------
 export function pyType(v) {
     if (v === null || v === undefined)
@@ -158,12 +161,12 @@ export function mul(a, b) {
 }
 export function floordiv(a, b) {
     if (b === 0)
-        throw new RangeError("integer division or modulo by zero");
+        throw new PyValueError("integer division or modulo by zero");
     return Math.floor(a / b);
 }
 export function mod(a, b) {
     if (b === 0)
-        throw new RangeError("integer division or modulo by zero");
+        throw new PyValueError("integer division or modulo by zero");
     return a - b * Math.floor(a / b);
 }
 export function sub(c, i) {

@@ -636,6 +636,7 @@ export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, op
     out = await (({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw);
   }} catch (e) {{
     if (e instanceof rt.PyIndexError) throw new rt.ToolFail("index", e.message);
+    if (e instanceof rt.PyValueError) throw new rt.ToolFail("value", e.message);
     throw e;
   }}
   return {{ value: out, json: rt.toJson(out), flags: ctx.flags, notes: ctx.notes }};

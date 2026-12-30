@@ -261,6 +261,8 @@ def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, 
             out = list(out)
     except IndexError as e:
         raise ToolFail("index", str(e))
+    except ZeroDivisionError as e:
+        raise ToolFail("value", str(e))
     return {{"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}}
 ''')
     return "\n\n".join(parts)
