@@ -83,10 +83,11 @@ mod = direct.load("tests/tools/load.py")        # runs the check first; a file w
 out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fast")   # the contract of a generated run()
 ```
 
-The built-ins and the run time are the functions in `rt.py`, imported, not copied. `load` rewrites three forms before it
-runs the file, because plain Python cannot say them: `attempt(call)` becomes `attempt(lambda: call)`, `hold()` in a
-`@scope` becomes `yield`, and an f-string path of an op quotes its values. `tests/test_examples_direct.py` replays every
-example through it.
+The built-ins and the run time are the functions in `rt.py`, imported, not copied. A construct in a tool file means what it
+means in Python, with **one exception** (R77): `load` rewrites the f-string path of an op, so each value in it is quoted
+(`q()`), as the generated modules quote it. Nothing else is rewritten. `attempt(f, args)` takes the function, then its
+arguments (R75); a scope marks its body with one bare `yield` (R76). `tests/test_examples_direct.py` replays every example
+through the direct run.
 
 ## The TypeScript target
 
