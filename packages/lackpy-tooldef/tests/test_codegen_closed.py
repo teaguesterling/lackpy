@@ -29,8 +29,6 @@ PATHS = {
     "param-name-keyword": ("param-meta", "@tool\ndef t(a: Annotated[int, P(name='class')] = 1) -> int:\n    return 1\n"),
     "param-name-builtin": ("param-meta", "@tool\ndef t(a: Annotated[int, P(name='eval')] = 1) -> int:\n    return 1\n"),
     "op-param-name": ("param-meta", f"@dev.op\ndef o(m: Annotated[str, P(name={BAD_NAME!r})]) -> int:\n    return get('mgmt', '/a')\n@tool\ndef t() -> int:\n    return o('a')\n"),
-    "param-meta-setting": ("param-meta", "@tool\ndef t(a: Annotated[int, P(setting='x')] = 1) -> int:\n    return 1\n"),
-    "param-meta-default": ("param-meta", "@tool\ndef t(a: Annotated[int, P(default=5)] = 1) -> int:\n    return 1\n"),
     "fn-named-ctx": ("name", "@fn\ndef ctx(p: str) -> str:\n    return p\n@tool\ndef t() -> str:\n    return ctx('1')\n"),
 }
 
@@ -130,9 +128,9 @@ def test_the_generator_refuses_a_record_field_type_even_when_the_check_result_is
 
 # ---- names that break the generated module or look like its own ------------------------------------------------
 NAMES = {
-    "store-dunder": "__x__ = store('x', int, default=1)\n@tool\ndef t() -> int:\n    return 1\n",
-    "record-dunder": "class __x__(Record):\n    a: int\n@tool\ndef t() -> int:\n    return 1\n",
-    "field-dunder": "class R(Record):\n    __init__: int\n@tool\ndef t() -> int:\n    return 1\n",
+    "store-dunder": "__x__ = store('x', int, default=1)\n@tool\ndef t() -> int:\n    return __x__.get()\n",
+    "record-dunder": "class __x__(Record):\n    a: int\n@tool\ndef t() -> __x__:\n    return __x__(a=1)\n",
+    "field-dunder": "class R(Record):\n    __init__: int\n@tool\ndef t() -> R:\n    return R(__init__=1)\n",
     "fn-underscore": "@fn\ndef _after(a: int) -> int:\n    return a\n@tool\ndef t() -> int:\n    return _after(1)\n",
 }
 
@@ -148,3 +146,13 @@ def test_the_generator_refuses_the_name_even_when_the_check_result_is_forged(nam
     ir["check"] = []
     with pytest.raises(ValueError):
         generate(ir)
+
+
+# ---- P(...) keys that are not hints: the check refuses them, and the IR builder does not apply them -----------------
+@pytest.mark.parametrize("key,val", [("setting", "'x'"), ("default", "5"), ("required", "False")])
+def test_p_keys_that_are_not_hints_are_refused_and_not_applied(key, val):
+    src = HEAD + f"@tool\ndef t(a: Annotated[int, P({key}={val})] = 1) -> int:\n    return 1\n"
+    defs = load_source(src)
+    assert "param-meta" in {d.rule for d in check(defs)}
+    p = build_tool_ir(defs, "t")["params"][0]
+    assert p.get("setting") is None and p["default"] == 1 and p["required"] is False
