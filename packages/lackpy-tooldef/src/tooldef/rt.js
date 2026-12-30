@@ -477,6 +477,7 @@ export class Ctx {
     adapters;
     errors;
     timeout;
+    errorText;
     flags = [];
     notes = [];
     settings;
@@ -484,11 +485,12 @@ export class Ctx {
     sleep;
     stores;
     today;
-    constructor(svc, adapters, opts, errors, timeout) {
+    constructor(svc, adapters, opts, errors, timeout, errorText = null) {
         this.svc = svc;
         this.adapters = adapters;
         this.errors = errors;
         this.timeout = timeout;
+        this.errorText = errorText;
         this.settings = opts.settings ?? {};
         this.clock = opts.clock ?? (() => performance.now() / 1000);
         this.sleep = opts.sleep ?? ((s) => new Promise((r) => setTimeout(r, s * 1000)));
@@ -536,7 +538,8 @@ export class Ctx {
         }
         let body = reply.body;
         if (!(reply.status >= 200 && reply.status < 300)) {
-            throw new ToolFail(this.errors[reply.status] ?? "http", `${method} ${path}: HTTP ${reply.status}`, reply.status);
+            const text = this.errorText !== null && body !== null && typeof body === "object" && !Array.isArray(body) ? body[this.errorText] : null; // R85.1
+            throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? text : `${method} ${path}: HTTP ${reply.status}`, reply.status);
         }
         if (o.stream)
             return this.events(body, returns, o.done);

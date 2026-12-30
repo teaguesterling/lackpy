@@ -468,7 +468,8 @@ export class Ctx {
   stores: StoreBinding | null | undefined;
   today: string | null;
 
-  constructor(public svc: Svc, public adapters: any, opts: RunOptions, public errors: Record<number, string>, public timeout: number) {
+  constructor(public svc: Svc, public adapters: any, opts: RunOptions, public errors: Record<number, string>, public timeout: number,
+              public errorText: string | null = null) {
     this.settings = opts.settings ?? {};
     this.clock = opts.clock ?? (() => performance.now() / 1000);
     this.sleep = opts.sleep ?? ((s) => new Promise<void>((r) => setTimeout(r, s * 1000)));
@@ -520,7 +521,8 @@ export class Ctx {
     }
     let body: any = reply.body;
     if (!(reply.status >= 200 && reply.status < 300)) {
-      throw new ToolFail(this.errors[reply.status] ?? "http", `${method} ${path}: HTTP ${reply.status}`, reply.status);
+      const text = this.errorText !== null && body !== null && typeof body === "object" && !Array.isArray(body) ? body[this.errorText] : null;   // R85.1
+      throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? text : `${method} ${path}: HTTP ${reply.status}`, reply.status);
     }
     if (o.stream) return this.events(body, returns, o.done);
     if (returns.k === "bytes") return body;

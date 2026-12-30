@@ -220,12 +220,13 @@ def generate(t):
     lower = Lower(kinds)
     parts = [RT, "\n# ---- generated from tool IR: " + t["name"] + " ----\n_UNSET = object()"]
     svc = next((d for d in defs.values() if d["kind"] == "service"), None)
-    errors, timeout = {}, 10
+    errors, timeout, error_text = {}, 10, None
     if svc:
         kw = {k["arg"]: k["value"] for k in svc["node"]["keywords"]}
         errors = ast.literal_eval(ast.unparse(dict_to_node(kw["errors"]))) if "errors" in kw else {}
         timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
-    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}")
+        error_text = ast.literal_eval(ast.unparse(dict_to_node(kw["error_text"]))) if "error_text" in kw else None
+    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}\n_ERROR_TEXT = {error_text!r}")
     for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
         parts.append(gen_record(d, set(defs)))
     for d in defs.values():
@@ -249,7 +250,7 @@ TOOL = {t["name"]!r}
 
 
 def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
-    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
+    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, error_text=_ERROR_TEXT, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
     kw = {{}}
     for pname, required, default, setting in _PARAMS:
         if pname in params:

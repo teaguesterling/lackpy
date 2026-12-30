@@ -290,7 +290,8 @@ class Bound:
 # ---- context -------------------------------------------------------------------------------------
 class Ctx:
     def __init__(self, svc, adapters=None, settings=None, errors=None, timeout=10, clock=time.monotonic, sleep=time.sleep,
-                 stores=None):
+                 stores=None, error_text=None):
+        self.error_text = error_text
         self.svc, self.adapters, self.settings, self.stores = svc, adapters, settings or {}, stores
         self.errors, self.timeout, self.clock, self.sleep = errors or {}, timeout, clock, sleep
         self.flags, self.notes = [], []
@@ -327,7 +328,8 @@ class Ctx:
         except OSError as e:
             raise ToolFail("unreachable", str(e))
         if not (200 <= status < 300):
-            raise ToolFail(self.errors.get(status, "http"), f"{method} {path}: HTTP {status}", status)
+            text = body.get(self.error_text) if self.error_text and isinstance(body, dict) else None     # R85.1
+            raise ToolFail(self.errors.get(status, "http"), text if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
         if stream:
             return self._events(body, returns, done)
         if returns is bytes:

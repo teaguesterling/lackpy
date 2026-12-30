@@ -1,0 +1,39 @@
+{
+ "name": "show-404-message-is-the-server-error-text",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "nope"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "status": 404,
+     "body": {
+      "error": "model 'nope' not found"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "not-found",
+   "status": 404,
+   "message": "model 'nope' not found"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "nope"
+    }
+   }
+  ]
+ }
+}

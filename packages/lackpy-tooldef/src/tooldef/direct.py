@@ -117,6 +117,7 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
         raise ToolFail("native", "header-only tool: the body is hand-written per target")
     service = info.services[0] if info.services else None
     ctx = Ctx(svc, adapters, settings, service.errors if service else {}, service.timeout if service else 10, stores=stores,
+              error_text=service.error_text if service else None,
               **{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v})
     ctx.emitted = []
     kw = {}

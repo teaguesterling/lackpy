@@ -7,6 +7,7 @@ llm = service(
     config={"addr": str},
     timeout=10,
     errors={404: "not-found"},
+    error_text="error",
 )
 
 class Details(Record):

@@ -176,6 +176,7 @@ export declare class Ctx {
     adapters: any;
     errors: Record<number, string>;
     timeout: number;
+    errorText: string | null;
     flags: Flag[];
     notes: string[];
     settings: Record<string, unknown>;
@@ -183,7 +184,7 @@ export declare class Ctx {
     sleep: (s: number) => void | Promise<void>;
     stores: StoreBinding | null | undefined;
     today: string | null;
-    constructor(svc: Svc, adapters: any, opts: RunOptions, errors: Record<number, string>, timeout: number);
+    constructor(svc: Svc, adapters: any, opts: RunOptions, errors: Record<number, string>, timeout: number, errorText?: string | null);
     iso_date(daysAgo?: number): string;
     flag(kind: string, message: string): void;
     note(text: string): void;

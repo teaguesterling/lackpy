@@ -118,9 +118,9 @@ get, post, put, delete = _verb("GET"), _verb("POST"), _verb("PUT"), _verb("DELET
 
 class Service:
     """What a tool file says about one service. `var` is the module variable that holds it (set by direct.load)."""
-    def __init__(self, name, bases=None, config=None, auth=None, timeout=10, errors=None):
+    def __init__(self, name, bases=None, config=None, auth=None, timeout=10, errors=None, error_text=None):
         self.name, self.bases, self.config, self.auth = name, bases or {}, config or {}, auth
-        self.timeout, self.errors, self.var = timeout, errors or {}, None
+        self.timeout, self.errors, self.error_text, self.var = timeout, errors or {}, error_text, None
 
     def _op(self, f, opts):
         returns = f.__annotations__.get("return", Json)
