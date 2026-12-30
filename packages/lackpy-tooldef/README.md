@@ -25,6 +25,13 @@ tools. The front end reads the file with `ast`, never imports or runs it, and ch
   no environment access. A surface that has an environment does a plain lookup.
 - **State.** One kind: `store("name", T, default=..., per=service)`, with `get()`, `set(v)` and, on a list type,
   `append(x)`. `describe` lists each store a tool uses, and the ops it calls.
+- **`best_effort=True`** is for a list store only. A failed `append` then becomes a note and the tool continues. A failed
+  `set` or `get` always fails. The checker refuses it on a store that is not a list.
+- **Json is opaque.** A tool passes a `Json` value on, but it does not read a field of it or index it. To read a field, declare a
+  record with the few fields the tool needs.
+- **Error kinds.** `unreachable`, `timeout`, `protocol`, `index`, `value`, `store`, `sealed`, `conflict` and `offline` belong to
+  the runtime. A service map or an adapter may not use one of them for another meaning; a tool may still raise one with `fail`.
+  `locked` is not reserved: a service map may use it as its own name.
 - **No regular expressions.** A tool uses the narrow built-ins. A regular-expression form is not in the language yet.
 
 ## Stores and bindings
@@ -34,6 +41,13 @@ The generated module defines each store, and a binding does the I/O. `run(svc, a
 
 - a value store is one JSON file. `set` writes a temp file in the same folder, then renames it;
 - a list store is JSON lines. `append` is one write on a file opened for append, and `set` rewrites it through a temp file.
+
+One `set` and one `append` at once on a list store have no promise: the value is never torn, but the `append` can be lost. A tool
+that needs both holds the lock scope.
+
+`FileStore.runtime_root()` is the folder for run-time files (`<root>/.run`; no store can use a name that starts with a dot).
+`tooldef.files.file_lock(store.runtime_root(), "device")` builds a lock adapter that holds `<runtime_root>/device.lock` with
+`flock`. Pass it to `run(adapters=...)` under the adapter's name. The lock holds on one host only.
 
 ## Tests
 

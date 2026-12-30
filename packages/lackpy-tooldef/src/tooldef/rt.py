@@ -24,7 +24,7 @@ class ToolFail(Exception):
 
 
 class StoreError(Exception):
-    """Raised by a store binding. `tooldef_kind` becomes the kind of the ToolFail (store, locked, conflict, offline)."""
+    """Raised by a store binding. `tooldef_kind` becomes the kind of the ToolFail (store, sealed, conflict, offline)."""
     def __init__(self, kind, message=""):
         super().__init__(message)
         self.tooldef_kind = kind
@@ -207,15 +207,15 @@ def attempt(thunk):
 # ---- stores ---------------------------------------------------------------------------------
 class StoreDecl:
     """What a tool file says about one store: name, value type, default, and the service it is kept per (or None)."""
-    def __init__(self, name, tp, default, per):
-        self.name, self.tp, self.default, self.per = name, tp, default, per
+    def __init__(self, name, tp, default, per, best_effort=False):
+        self.name, self.tp, self.default, self.per, self.best_effort = name, tp, default, per, best_effort
         self.is_list = typing.get_origin(tp) is list
 
 
 class Bound:
     """A store declaration joined to the binding the caller gave run(). get, set, and on a list type append."""
-    def __init__(self, decl, binding):
-        self.decl, self.binding = decl, binding
+    def __init__(self, decl, binding, note=None):
+        self.decl, self.binding, self.note = decl, binding, note
 
     def _do(self, fn, *args):
         if self.binding is None:
@@ -241,7 +241,13 @@ class Bound:
         self._do(self.binding.set if self.binding else None, to_json(value), self.decl.is_list)
 
     def append(self, item):
-        self._do(self.binding.append if self.binding else None, to_json(item))
+        try:
+            self._do(self.binding.append if self.binding else None, to_json(item))
+        except ToolFail as e:
+            if not self.decl.best_effort:         # best_effort covers append only: set and get always fail
+                raise
+            if self.note:
+                self.note(f"{self.decl.name}: append failed ({e.kind}), the tool continues: {e.message}")
 
 
 # ---- context -------------------------------------------------------------------------------------
@@ -259,7 +265,7 @@ class Ctx:
         self.notes.append(text)
 
     def store(self, decl):
-        return Bound(decl, self.stores)
+        return Bound(decl, self.stores, self.note)
 
     def setting(self, name, default):
         return self.settings.get(name, default)

@@ -11,6 +11,10 @@ from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, body_of, callee, cal
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
                      STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS)
 
+# Error kinds that only the runtime makes. A tool may raise one with fail; a service map or an adapter may not use one
+# of these names for something else. `locked` is not here: it is the service's own name.
+RESERVED_ERROR_KINDS = frozenset({"unreachable", "timeout", "protocol", "index", "value", "store", "sealed", "conflict", "offline"})
+
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
     "style.def-length": "style cap of 12 statements; tools are longer by design",
@@ -33,6 +37,7 @@ ALLOWED_EXPR = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.A
                 ast.unaryop, ast.cmpop)
 STR_METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
 BOOLISH = Ty("name", "bool")
+JSON = Ty("name", "Json")
 INT, STR, FLOAT = Ty("name", "int"), Ty("name", "str"), Ty("name", "float")
 
 
@@ -149,6 +154,8 @@ class Checker:
                 self.add("name", f"{d.name!r}: a helper name does not start with an underscore (the generated module uses those)", d.node)
             if d.kind in ("tool", "fn", "scope", "op"):
                 self.check_param_meta(d)
+            if d.kind in ("service", "adapter"):
+                self.check_error_kinds(d)
             if d.kind == "op":
                 self.check_op(d)
             elif d.kind in ("tool", "fn", "scope"):
@@ -207,15 +214,35 @@ class Checker:
                 except ValueError:
                     self.add("default", f"{d.name}.{n}: a field default is a literal", d.node)
 
-    # -- stores: store(name, T, default=, per=)
+    # -- error kinds a service map or an adapter names
+    def check_error_kinds(self, d):
+        if d.kind == "service":
+            kws = {k.arg: k.value for k in d.node.value.keywords}
+            node = kws.get("errors")
+            kinds = [v.value for v in node.values if isinstance(v, ast.Constant)] if isinstance(node, ast.Dict) else []
+        else:
+            errs = d.opts.get("errors")
+            kinds = [k for k in errs if isinstance(k, str)] if isinstance(errs, (set, list, tuple, dict, frozenset)) else []
+        for k in kinds:
+            if k in RESERVED_ERROR_KINDS:
+                self.add("reserved-kind", f"{d.name}: the error kind {k!r} is reserved for the runtime; choose another name "
+                         "(a tool may raise it with fail)", d.node)
+
+    # -- stores: store(name, T, default=, per=, best_effort=)
     def check_store(self, d):
         call = d.node.value
         names = [k.arg for k in call.keywords]
         if len(call.args) != 2 or not (isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str)) \
-                or any(n not in ("default", "per") for n in names):
-            self.add("store", "a store is store(name, Type, default=..., per=service): a literal name, a type, and those two options", d.node)
+                or any(n not in ("default", "per", "best_effort") for n in names):
+            self.add("store", "a store is store(name, Type, default=..., per=service, best_effort=True): a literal name, a type, and those options", d.node)
             return
         i = store_info(d)
+        be = next((k.value for k in call.keywords if k.arg == "best_effort"), None)
+        if be is not None:
+            if not (isinstance(be, ast.Constant) and isinstance(be.value, bool)):
+                self.add("store", "best_effort is True or False", d.node)
+            elif i["ty"] is None or i["ty"].kind != "list":
+                self.add("store", f"best_effort is for a list store (it covers append only); {d.name} holds {i['ty']}", d.node)
         if i["ty"] is None or not safe_type(str(i["ty"]), set(self.defs.defs)):
             self.add("store", f"the store type {ast.unparse(call.args[1])!r} is not a data type or a record", d.node)
         if i["per"] is not None and not (self.defs.get(i["per"]) and self.defs.get(i["per"]).kind == "service"):
@@ -512,6 +539,8 @@ class Checker:
                 base = base.arg
             elif base is not None and base.kind == "opt":
                 base = base.arg
+            if base == JSON and not quiet:
+                self.add("json-opaque", f"{ast.unparse(e.value)} is Json, which is opaque; declare a record with the fields that .{e.attr} needs", e)
             return self.attr_type(base, e, bk, narrow, quiet)
         if isinstance(e, ast.Subscript):
             base = self.ex(e.value, narrow)
@@ -519,6 +548,8 @@ class Checker:
             if base is not None and base.kind == "opt":
                 self.add("optional-access", f"{ast.unparse(e.value)} is {base}; test `is not None` before indexing", e)
                 base = base.arg
+            if base == JSON and not quiet:
+                self.add("json-opaque", f"{ast.unparse(e.value)} is Json, which is opaque; declare a record with the fields that the index needs", e)
             return base.arg if base is not None and base.kind == "list" else None
         if isinstance(e, ast.Compare):
             ts = [self.ex(e.left, narrow)] + [self.ex(c, narrow) for c in e.comparators]
