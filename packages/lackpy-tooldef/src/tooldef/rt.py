@@ -24,7 +24,7 @@ class ToolFail(Exception):
 
 
 class RangeFail(Exception):
-    """An int result beyond 2**53 (R80). run() turns it into a ToolFail of kind `value`; attempt() does not catch it."""
+    """An int result beyond 2**53 - 1 (R80, R88). run() turns it into a ToolFail of kind `value`; attempt() does not catch it."""
 
 
 class StoreError(Exception):
@@ -160,11 +160,11 @@ def decode(tp, v, where="reply"):
         return float(v)
     if tp is int and isinstance(v, bool):
         bad("expected int, got bool")
-    if tp is int and isinstance(v, (int, float)):           # R72: a whole number of magnitude at most 2**53; 3.0 is 3
+    if tp is int and isinstance(v, (int, float)):           # R72: a whole number of magnitude at most 2**53 - 1 (R88); 3.0 is 3
         if isinstance(v, float) and not v.is_integer():
             bad(f"expected a whole number, got {v!r}")
-        if abs(v) > 2 ** 53:
-            bad(f"{v!r} is beyond 2**53")
+        if abs(v) > 2 ** 53 - 1:                              # R88
+            bad(f"{v!r} is beyond 2**53 - 1")
         return int(v)
     if tp in (str, int, float, bool, bytes):
         if not isinstance(v, tp):
@@ -212,7 +212,7 @@ def entries(d):
 
 def json_int(v):
     """R85.6: the value of a Json that is a whole number in the range of R72 (a float such as 3.0 gives 3); None otherwise."""
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 2 ** 53 or v != int(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 2 ** 53 - 1 or v != int(v):
         return None
     return int(v)
 
@@ -227,8 +227,8 @@ def q(v):
 
 # ---- int arithmetic stays in the safe range (R80): the result of + - * // % and sum on ints is at most 2**53 ----
 def _chk(r):
-    if type(r) is int and abs(r) > 2 ** 53:
-        raise RangeFail(f"{r} is beyond 2**53")
+    if type(r) is int and abs(r) > 2 ** 53 - 1:                      # R88
+        raise RangeFail(f"{r} is beyond 2**53 - 1")
     if type(r) is float and not math.isfinite(r):                    # R85.7
         raise RangeFail(f"the result {r} is not finite")
     return r

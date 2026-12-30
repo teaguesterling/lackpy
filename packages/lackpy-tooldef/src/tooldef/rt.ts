@@ -157,13 +157,13 @@ export function len(x: any): number {
 
 // ---- Python meaning: arithmetic -------------------------------------------------------------------
 // An int result stays in the safe range (R80). A JavaScript number cannot tell an int from a float, so two whole numbers in the
-// range are taken as ints and computed exactly, as Python does; the result of magnitude above 2**53 fails with kind `value`.
-const LIM = 2n ** 53n;
+// range are taken as ints and computed exactly, as Python does; the result of magnitude above 2**53 - 1 fails with kind `value`.
+const LIM = 2n ** 53n - 1n;                    // R88: the safe range is a magnitude of at most 2**53 - 1
 const isInt = (a: any, b: any): boolean =>
   typeof a === "number" && typeof b === "number" && Number.isInteger(a) && Number.isInteger(b) &&
-  Math.abs(a) <= 2 ** 53 && Math.abs(b) <= 2 ** 53;
+  Math.abs(a) <= 2 ** 53 - 1 && Math.abs(b) <= 2 ** 53 - 1;
 function exact(r: bigint): number {
-  if (r > LIM || r < -LIM) throw new PyValueError(`${r} is beyond 2**53`);
+  if (r > LIM || r < -LIM) throw new PyValueError(`${r} is beyond 2**53 - 1`);
   return Number(r);
 }
 const fin = (r: number): number => {                       // R85.7: a float result that is not finite fails
@@ -275,7 +275,7 @@ export function entries(d: Record<string, any>): Entry[] {
 }
 
 export function json_int(v: any): number | null {      // R85.6
-  return typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2 ** 53 ? v : null;
+  return typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2 ** 53 - 1 ? v : null;
 }
 
 export function enumerate(xs: any[]): [number, any][] {
@@ -423,7 +423,7 @@ export function decode(s: Schema, v: any, where = "reply"): any {
       if (typeof v === "boolean") bad("expected int, got bool");
       if (typeof v !== "number") bad(`expected int, got ${pyType(v)}`);
       if (!Number.isInteger(v)) bad(`expected a whole number, got ${v}`);       // R72
-      if (Math.abs(v) > 2 ** 53) bad(`${v} is beyond 2**53`);
+      if (Math.abs(v) > 2 ** 53 - 1) bad(`${v} is beyond 2**53 - 1`);       // R88
       return v;
     case "float":
       if (typeof v !== "number") bad(`expected float, got ${pyType(v)}`);

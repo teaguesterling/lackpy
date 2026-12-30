@@ -85,8 +85,8 @@ out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fa
 
 The built-ins and the run time are the functions in `rt.py`, imported, not copied. A construct in a tool file means what it
 means in Python, with **two exceptions**: `load` rewrites the f-string path of an op, so each value in it is quoted
-(`q()`), as the generated modules quote it (R77); and `load` rewrites `+ - * / // %` and `sum` to the functions of `rt.py`, so
-an int result beyond 2**53 fails (R80). Nothing else is rewritten. `attempt(f, args)` takes the function, then its
+(`q()`), as the generated modules quote it (R77); and `load` instruments `+ - * / // %` and `sum` with the checked functions of
+`rt.py`, so an int result beyond 2**53 - 1 fails (R80, R87). That never changes a result in range. Nothing else is rewritten. `attempt(f, args)` takes the function, then its
 arguments (R75); a scope marks its body with one bare `yield` (R76). `tests/test_examples_direct.py` replays every example
 through the direct run.
 
@@ -94,7 +94,7 @@ through the direct run.
 
 - **Effect (R78).** A store `get`, `set` or `append` does not raise the computed effect: a store is not a device.
 - **Value failures (R79, R80, R85.7).** `//` and `%` by zero, `/` by zero, `sqrt` of a negative number, a float result that
-  is not finite, and an int result of `+ - * // %` or `sum` with a magnitude above 2**53 fail with kind `value`, in every
+  is not finite, and an int result of `+ - * // %` or `sum` with a magnitude above 2**53 - 1 fail with kind `value`, in every
   target. `attempt` does not catch them, as it does not catch `index`. TypeScript computes whole numbers in the range with
   `BigInt`, so the result is exact as in Python.
 - **The checker (R81).** It refuses a union other than `T | None`, a list or comprehension as the element of a comprehension,
@@ -110,7 +110,7 @@ through the direct run.
   `dict[str, Json]`.
 - **Floats (R85.7).** `/` gives a float and `sqrt(x)` is a built-in. An example compares numbers with a relative tolerance of
   1e-9 (`tests/replay.py: same`). A JavaScript number cannot tell `3` from `3.0`, so a float with a whole value is taken as an
-  int in the range of 2**53. The shell generator is not built; it must refuse a float.
+  int in the range of 2**53 - 1. The shell generator is not built; it must refuse a float.
 
 ## The TypeScript target
 
@@ -132,7 +132,7 @@ run(svc: Svc, adapters: Adapters | null, opts: { params: Params, settings?, cloc
 `svc.request(req)` answers `{status, body}`; a browser binds it to `fetch`. A stream reply is an iterable or async iterable
 of events. `stores` is `{get, set, append}`. A scope adapter returns a function that takes `failed` and releases it.
 Python is the reference: `rt.ts` gives `//`, `%`, `==`, `in`, `+` on lists, `len`, `sort_by`, string order, `str()` and
-`urllib.parse.quote` the Python meaning. An `int` from a service is a whole number of magnitude at most 2**53 in every target
+`urllib.parse.quote` the Python meaning. An `int` from a service is a whole number of magnitude at most 2**53 - 1 in every target (R88)
 (R72): `3.0` is accepted as `3`, anything else fails with kind `protocol`. A condition is a `bool` (R73), so JavaScript truth is
 Python truth. The two languages still differ here:
 

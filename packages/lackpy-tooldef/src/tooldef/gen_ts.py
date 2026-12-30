@@ -157,8 +157,8 @@ class Emit:
         if isinstance(v, str):
             return _js(v)
         if isinstance(v, int):
-            if abs(v) > 2 ** 53:
-                raise Unsupported("an integer beyond 2**53 is not exact in TypeScript")
+            if abs(v) > 2 ** 53 - 1:
+                raise Unsupported("an integer beyond 2**53 - 1 is not exact in TypeScript")
             return str(v)
         if isinstance(v, float):
             return repr(v)

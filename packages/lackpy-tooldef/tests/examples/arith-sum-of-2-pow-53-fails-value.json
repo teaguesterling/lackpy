@@ -1,5 +1,5 @@
 {
- "name": "arith-sum-at-2-pow-53-is-allowed",
+ "name": "arith-sum-of-2-pow-53-fails-value",
  "file": "arith",
  "tool": "plus",
  "params": {
@@ -9,7 +9,9 @@
  "replies": [],
  "adapters": {},
  "expect": {
-  "json": 9007199254740992,
-  "log": []
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
  }
 }

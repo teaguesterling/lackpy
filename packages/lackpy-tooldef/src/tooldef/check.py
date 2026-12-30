@@ -195,6 +195,8 @@ class Checker:
                 self.add("op-expr", "star arguments are not allowed", k.value)
             elif k.arg == "stream" and not (isinstance(k.value, ast.Constant) and k.value.value in STREAM_KINDS):
                 self.add("op-stream", f"stream= is one of {sorted(STREAM_KINDS)}, written as a string", k.value)
+            elif k.arg == "stream" and not (parse_type(d.node.returns)[0] or Ty("none")).kind == "stream":      # R89
+                self.add("op-stream", "stream= is for an op whose return type is Stream[T]", k.value)
 
     def check_default_literals(self, d):
         for name, _ty, default, _m in params_of(d.node):

@@ -81,3 +81,10 @@ def test_a_stream_value_that_the_spec_does_not_name_is_refused():
     assert "op-stream" not in rules(ok % "'sse'")
     for bad in ("'xml'", "'SSE'", "True", "text"):
         assert "op-stream" in rules(ok % bad), bad
+
+
+def test_stream_on_an_op_whose_return_is_not_a_stream_is_refused():
+    """R89."""
+    op = "@svc.op\ndef s(text: str) -> %s:\n    return post('a', '/x', json={'text': text}, stream='sse')\n"
+    assert "op-stream" in rules(op % "Reply")
+    assert "op-stream" not in rules(("class C(Record):\n    n: int = 0\n" + op) % "Stream[C]")

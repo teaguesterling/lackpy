@@ -1,5 +1,5 @@
 {
- "name": "show-context-length-beyond-2-pow-53-is-zero",
+ "name": "show-context-length-of-2-pow-53-is-zero",
  "file": "show",
  "tool": "show",
  "params": {
@@ -23,7 +23,7 @@
        "completion"
       ],
       "model_info": {
-       "llama.context_length": 9007199254740994
+       "llama.context_length": 9007199254740992
       }
      }
     }
