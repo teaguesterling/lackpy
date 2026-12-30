@@ -22,7 +22,7 @@ function if import in instanceof new null return super switch this throw true tr
 implements interface package private protected public await async of as any boolean number string symbol type declare
 namespace module abstract readonly keyof infer is asserts never unknown object undefined NaN Infinity arguments eval
 constructor prototype Object Array Promise Error Math JSON Number String Boolean Symbol Map Set Date RegExp Uint8Array
-globalThis window document console process require exports""".split())
+globalThis window document console process require exports TypeError Function fetch Reflect Proxy BigInt""".split())
 MODULE_NAMES = {"rt", "ctx", "adapters", "run", "Params", "RunOpts", "Adapters", "Outcome", "ToolFail", "TOOL"}
 OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
 PRIMS = {"str": "str", "int": "int", "float": "float", "bool": "bool", "bytes": "bytes", "Path": "str", "Secret": "str", "Json": "json"}

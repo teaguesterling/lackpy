@@ -28,7 +28,8 @@ def test_the_module_imports_only_the_runtime_and_the_runtime_imports_nothing():
     assert not re.search(r"^\s*(import|require)\b", RT_TS.read_text(), re.M)
 
 
-@pytest.mark.parametrize("bad", ["function", "new", "_x", "rt", "a-b", "class"])
+@pytest.mark.parametrize("bad", ["function", "new", "_x", "rt", "a-b", "class", "TypeError", "Function", "fetch", "Reflect",
+                                 "Proxy", "BigInt"])
 def test_a_name_that_is_a_javascript_word_or_not_an_identifier_is_refused(bad):
     t = copy.deepcopy(ir())
     t["params"][0]["name"] = bad
