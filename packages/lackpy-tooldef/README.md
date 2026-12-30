@@ -84,10 +84,33 @@ out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fa
 ```
 
 The built-ins and the run time are the functions in `rt.py`, imported, not copied. A construct in a tool file means what it
-means in Python, with **one exception** (R77): `load` rewrites the f-string path of an op, so each value in it is quoted
-(`q()`), as the generated modules quote it. Nothing else is rewritten. `attempt(f, args)` takes the function, then its
+means in Python, with **two exceptions**: `load` rewrites the f-string path of an op, so each value in it is quoted
+(`q()`), as the generated modules quote it (R77); and `load` rewrites `+ - * / // %` and `sum` to the functions of `rt.py`, so
+an int result beyond 2**53 fails (R80). Nothing else is rewritten. `attempt(f, args)` takes the function, then its
 arguments (R75); a scope marks its body with one bare `yield` (R76). `tests/test_examples_direct.py` replays every example
 through the direct run.
+
+## Language rules from the second-service fit (R78 to R85)
+
+- **Effect (R78).** A store `get`, `set` or `append` does not raise the computed effect: a store is not a device.
+- **Value failures (R79, R80, R85.7).** `//` and `%` by zero, `/` by zero, `sqrt` of a negative number, a float result that
+  is not finite, and an int result of `+ - * // %` or `sum` with a magnitude above 2**53 fail with kind `value`, in every
+  target. `attempt` does not catch them, as it does not catch `index`. TypeScript computes whole numbers in the range with
+  `BigInt`, so the result is exact as in Python.
+- **The checker (R81).** It refuses a union other than `T | None`, a list or comprehension as the element of a comprehension,
+  and a `stream=` value other than `"sse"` and `"ndjson"`. A float is refused in an f-string and as an index.
+- **Service errors (R85.1).** `service(..., error_text="error")`: an error reply whose body is a JSON object with a string at
+  that key has that string as the failure message.
+- **`fail(kind, message, status=)` (R85.2).** Passes a status on; without it a failure has no status (R74).
+- **`stream="ndjson"` (R85.3).** Each line of the body is one JSON object; the stream ends with the body. `done=` is for
+  `"sse"` only. `tests/tools/chat_stream.py` is an example.
+- **A `None` field is not sent (R85.4).** In a request body a record field whose value is `None` is left out; a dict keeps its
+  `None` values, and so does a `Json` value (R85.5, which goes into the body unchanged).
+- **`json_int(v)` (R85.6).** The whole number in the range of R72 inside a `Json` value, or `None`. `entries()` works over
+  `dict[str, Json]`.
+- **Floats (R85.7).** `/` gives a float and `sqrt(x)` is a built-in. An example compares numbers with a relative tolerance of
+  1e-9 (`tests/replay.py: same`). A JavaScript number cannot tell `3` from `3.0`, so a float with a whole value is taken as an
+  int in the range of 2**53. The shell generator is not built; it must refuse a float.
 
 ## The TypeScript target
 
