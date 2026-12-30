@@ -1,0 +1,17 @@
+{
+ "name": "image-header-only-native",
+ "file": "image",
+ "tool": "image",
+ "params": {
+  "prompt": "a cat"
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "native",
+   "message": "header-only tool: the body is hand-written per target"
+  },
+  "log": []
+ }
+}

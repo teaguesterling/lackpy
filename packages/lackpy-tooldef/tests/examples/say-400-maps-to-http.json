@@ -1,0 +1,113 @@
+{
+ "name": "say-400-maps-to-http",
+ "file": "say",
+ "tool": "say",
+ "params": {
+  "text": "hi"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "tts"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "tts"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/audio/speech",
+   "replies": [
+    {
+     "status": 400,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {
+    "tts": true,
+    "asr": true,
+    "fast": true
+   },
+   "default": false
+  },
+  "model_roles": {
+   "by_arg": {
+    "tts": [
+     "tts"
+    ],
+    "asr": [
+     "asr"
+    ],
+    "fast": [
+     "fast"
+    ]
+   },
+   "default": []
+  },
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "http",
+   "message": "the device rejected the request; is the voice one of this model's?"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/"
+   },
+   "lock",
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "POST",
+    "path": "/audio/speech",
+    "json": {
+     "model": "tts",
+     "input": "hi",
+     "voice": "F1",
+     "language": "auto"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   "unlock"
+  ]
+ }
+}

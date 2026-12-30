@@ -35,6 +35,41 @@ The generated module defines each store, and a binding does the I/O. `run(svc, a
 - a value store is one JSON file. `set` writes a temp file in the same folder, then renames it;
 - a list store is JSON lines. `append` is one write on a file opened for append, and `set` rewrites it through a temp file.
 
+## Examples
+
+A tool's runs are recorded as data, one JSON file each, in `tests/examples/`. A target replays a file and must give the
+recorded result, so every target is held to the same cases. The file holds no Python.
+
+```json
+{
+ "name": "usage-tie-keeps-first-seen-order",          // the file stem
+ "file": "usage", "tool": "usage",                    // the tool file in tests/tools, and the tool in it
+ "params": {"limit": 3},                              // arguments; {"$bytes": "text"} is bytes, one byte for each character
+ "settings": {"load.timeout": 6},                     // optional: setting values
+ "today": "2026-01-07",                               // optional: pins iso_date
+ "clock": "fake",                                     // optional: a clock at 0 that sleep() moves, and nothing else
+ "store_before": {"saved-models": ["b"]},             // optional: values by store name
+ "no_store": true,                                    // optional: give run() no store binding
+ "replies": [{"method": "GET", "path": "/models/running",
+              "replies": [{"status": 200, "body": {"running": []}},   // the k-th request to the route gets the k-th reply,
+                          {"error": "unreachable"}]}],                //   the last one repeats; "error" is unreachable or timeout.
+                                                      // A body that is a list is the events of a stream. No route: 404.
+ "adapters": {"is_role": {"by_arg": {"tts": true}, "default": false},   // result by first argument
+              "pcm16_windows": {"returns": []},                         // or one result for every call
+              "device_lock": {"scope": true}},                          // a scope: its entry and exit go in the log
+ "expect": {
+   "json": [], "flags": [{"kind": "cut", "message": "..."}], "notes": [],  // the answer, or instead of json:
+   "fail": {"kind": "auth", "status": 401, "message": "..."},              // status and message are optional
+   "log": [{"method": "GET", "path": "/x", "query": {}, "json": {}}, "lock", "unlock"],  // every request in order
+   "store_after": {}, "elapsed": 3                                         // optional
+ }
+}
+```
+
+A request in `log` has `method`, the percent-encoded `path`, and `query` and `json` when the request had them. The
+comment text above is for reading only; a real file has no comments. An example for a tool that sorts holds a tie (R25),
+and a header-only tool has an example with no replies (R15).
+
 ## Tests
 
 ```bash
@@ -42,5 +77,5 @@ pip install -e ../lackpy-lang -e ".[dev]"
 pytest
 ```
 
-The fitted example tools are in `tests/tools/`. They are fixtures: the tests run each one through every stage, and run the
-generated module against a fake service object. No test calls a device.
+The fitted example tools are in `tests/tools/`. They are fixtures: the tests run each one through every stage, and replay
+the examples in `tests/examples/` against the generated module with a fake service. No test calls a device.

@@ -1,0 +1,55 @@
+{
+ "name": "state-save-writes-the-store",
+ "file": "state",
+ "tool": "state",
+ "params": {
+  "action": "save"
+ },
+ "store_before": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "b",
+       "c"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "json": {
+   "models": [
+    "b",
+    "c"
+   ],
+   "unloaded": [],
+   "loaded": []
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/running"
+   }
+  ],
+  "store_after": {
+   "saved-models": [
+    "b",
+    "c"
+   ]
+  }
+ }
+}

@@ -1,0 +1,79 @@
+{
+ "name": "usage-tie-keeps-first-seen-order",
+ "file": "usage",
+ "tool": "usage",
+ "params": {},
+ "today": "2026-01-07",
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/statistics/week_usage",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "2026-01-01": {
+       "a": {
+        "request_count": 1,
+        "prompt_tokens": 5,
+        "completion_tokens": 0
+       },
+       "b": {
+        "request_count": 2,
+        "prompt_tokens": 5,
+        "completion_tokens": 0
+       }
+      },
+      "2026-01-02": {
+       "a": {
+        "request_count": 1,
+        "prompt_tokens": 1,
+        "completion_tokens": 0
+       },
+       "b": {
+        "request_count": 2,
+        "prompt_tokens": 1,
+        "completion_tokens": 0
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "json": [
+   {
+    "model": "a",
+    "requests": 2,
+    "prompt": 6,
+    "completion": 0,
+    "total": 6
+   },
+   {
+    "model": "b",
+    "requests": 4,
+    "prompt": 6,
+    "completion": 0,
+    "total": 6
+   }
+  ],
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/statistics/week_usage",
+    "query": {
+     "start_date": "2026-01-01"
+    }
+   }
+  ]
+ }
+}

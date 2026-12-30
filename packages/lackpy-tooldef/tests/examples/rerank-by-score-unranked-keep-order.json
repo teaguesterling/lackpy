@@ -1,0 +1,128 @@
+{
+ "name": "rerank-by-score-unranked-keep-order",
+ "file": "rerank",
+ "tool": "rerank",
+ "params": {
+  "query": "q",
+  "candidates": [
+   "a",
+   "b",
+   "c",
+   "  "
+  ]
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "rr"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "rr"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/rerank",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "results": [
+       {
+        "index": 2,
+        "relevance_score": 0.9
+       },
+       {
+        "index": 0,
+        "score": 0.5
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {
+    "rerank": true
+   },
+   "default": false
+  },
+  "model_roles": {
+   "by_arg": {
+    "rerank": [
+     "rr"
+    ]
+   },
+   "default": []
+  },
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "json": [
+   "c",
+   "a",
+   "b"
+  ],
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/"
+   },
+   "lock",
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   {
+    "method": "POST",
+    "path": "/rerank",
+    "json": {
+     "model": "rr",
+     "query": "q",
+     "documents": [
+      "a",
+      "b",
+      "c"
+     ]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/models/running"
+   },
+   "unlock"
+  ]
+ }
+}

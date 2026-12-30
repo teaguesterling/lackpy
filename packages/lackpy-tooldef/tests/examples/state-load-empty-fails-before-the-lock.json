@@ -1,0 +1,60 @@
+{
+ "name": "state-load-empty-fails-before-the-lock",
+ "file": "state",
+ "tool": "state",
+ "params": {
+  "action": "load"
+ },
+ "store_before": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "a"
+       },
+       {
+        "model_id": "b"
+       },
+       {
+        "model_id": "c"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "device_lock": {
+   "scope": true
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "empty",
+   "message": "nothing to load; that would unload every model"
+  },
+  "log": [],
+  "store_after": {}
+ }
+}
