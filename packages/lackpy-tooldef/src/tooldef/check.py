@@ -31,6 +31,7 @@ ALLOWED_EXPR = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.A
                 ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.IfExp, ast.Call, ast.List, ast.ListComp, ast.Tuple,
                 ast.keyword, ast.comprehension, ast.withitem, ast.expr_context, ast.operator, ast.boolop,
                 ast.unaryop, ast.cmpop)
+STREAM_KINDS = {"sse"}                       # the named values of stream= (R85.3 adds "ndjson")
 STR_METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
 BOOLISH = Ty("name", "bool")
 INT, STR, FLOAT = Ty("name", "int"), Ty("name", "str"), Ty("name", "float")
@@ -189,6 +190,8 @@ class Checker:
         for k in call.keywords:
             if k.arg is None:
                 self.add("op-expr", "star arguments are not allowed", k.value)
+            elif k.arg == "stream" and not (isinstance(k.value, ast.Constant) and k.value.value in STREAM_KINDS):
+                self.add("op-stream", f"stream= is one of {sorted(STREAM_KINDS)}, written as a string", k.value)
 
     def check_default_literals(self, d):
         for name, _ty, default, _m in params_of(d.node):
@@ -603,6 +606,8 @@ class Checker:
                 for cond in g.ifs:
                     self.test(cond, n)
                     n = {**n, **facts(cond)[0]}
+            if isinstance(e.elt, (ast.List, ast.ListComp)):
+                self.add("comprehension", "a list or a comprehension in the element position is refused: there is no list of lists yet (7.2.17)", e.elt)
             t = self.ex(e.elt, n)
             self.env = saved
             return Ty("list", t) if t is not None else None

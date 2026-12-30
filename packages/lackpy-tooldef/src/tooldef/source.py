@@ -231,7 +231,8 @@ def safe_type(text, known=()):
             if not (n.value is None or type(n.value) in (str, int)):
                 return False
         elif isinstance(n, ast.BinOp):
-            if not isinstance(n.op, ast.BitOr):
+            none = lambda x: isinstance(x, ast.Constant) and x.value is None
+            if not isinstance(n.op, ast.BitOr) or not (none(n.left) or none(n.right)):      # 4.6, R81: no union other than T | None
                 return False
         elif not isinstance(n, (ast.Expression, ast.Subscript, ast.Tuple, ast.Load, ast.BitOr)):
             return False

@@ -11,7 +11,7 @@ from tooldef.gen_ts import RT_JS
 from tooldef.ir import build_tool_ir
 from tooldef.source import load_source
 
-HEAD = ("from tooldef import tool, Record, Json, service, get, post, store\n"
+HEAD = ("from tooldef import tool, Record, Json, service, get, post, store, Stream\n"
         "svc = service('svc', bases={'a': '{addr}/api'}, config={'addr': str})\n"
         "class Reply(Record):\n    info: Json\n    n: int = 0\n"
         "@svc.op(effect='infer')\ndef ask(text: str) -> Reply:\n    return post('a', '/x', json={'text': text})\n")
@@ -44,12 +44,10 @@ def test_reading_inside_json_is_refused():
     assert rules("@tool\ndef t(text: str) -> int:\n    return ask(text).info['size']\n") != set()
 
 
-@pytest.mark.xfail(strict=True, reason="4.6: no union other than T | None; a str | int field is accepted, and decoding then fails on the int")
 def test_a_union_field_other_than_optional_is_refused():
     assert "field-type" in rules("class Opts(Record):\n    keep_alive: str | int | None = None\n")
 
 
-@pytest.mark.xfail(strict=True, reason="7.2.17: a comprehension in the element position is refused (no list of lists yet); it is accepted")
 def test_a_comprehension_in_element_position_is_refused():
     assert rules("@tool\ndef t(a: list[str]) -> list[list[str]]:\n    return [[x] for x in a]\n") != set()
 
@@ -65,3 +63,21 @@ def test_an_int_product_beyond_2_pow_53_fails_with_kind_value_in_javascript_as_i
                                     ' catch (e) { console.log(e instanceof PyValueError ? "value" : String(e)); }')
     out = subprocess.run([node, str(tmp_path / "m.mjs")], capture_output=True, text=True).stdout.strip()
     assert out == "value"
+
+
+def test_a_union_of_two_types_is_refused_in_every_place_a_type_is_written():
+    assert "field-type" in rules("class A(Record):\n    k: str | int\n")
+    assert rules("@svc.op\ndef two(text: str) -> str | int:\n    return post('a', '/x', json={'text': text})\n") != set()
+    assert "field-type" not in rules("class B(Record):\n    k: str | None = None\n    j: None | int = None\n")
+
+
+def test_a_comprehension_as_the_element_of_a_comprehension_is_refused():
+    assert rules("@tool\ndef t(a: list[str]) -> int:\n    return len([[y for y in a] for x in a])\n") != set()
+
+
+def test_a_stream_value_that_the_spec_does_not_name_is_refused():
+    head = "class C(Record):\n    n: int = 0\n"
+    ok = head + "@svc.op\ndef s(text: str) -> Stream[C]:\n    return post('a', '/x', json={'text': text}, stream=%s)\n"
+    assert "op-stream" not in rules(ok % "'sse'")
+    for bad in ("'xml'", "'SSE'", "True", "text"):
+        assert "op-stream" in rules(ok % bad), bad
