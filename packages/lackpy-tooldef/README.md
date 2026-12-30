@@ -103,6 +103,12 @@ means in Python, with **one exception** (R77): `load` rewrites the f-string path
 arguments (R75); a scope marks its body with one bare `yield` (R76). `tests/test_examples_direct.py` replays every example
 through the direct run.
 
+The direct run executes only a tree that the checker passed whole (R90). The checker holds a closed list of top-level forms
+(`tooldef/toplevel.py`): imports, `name = service|store|secret|setting|bearer(...)`, `class X(Record)`, and decorated defs, with
+literal and type forms only; it applies to the file and to each sibling. `load` runs the parsed trees the checker saw and reads no
+file twice. As a second barrier, the tree runs with no `open`, `eval`, `exec`, `compile`, `getattr` and an `__import__` that serves
+only tooldef, typing and the checked siblings.
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
