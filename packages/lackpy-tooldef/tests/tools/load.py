@@ -24,7 +24,7 @@ def load(model: str, wait: int = setting("load.timeout", 180, env="LOAD_TIMEOUT"
     if fit.unload_required:
         note(f"no room beside the loaded models: {mid} needs {fit.npu_required}% of the NPU, {fit.npu_available}% free")
     changes.append(Change(kind="load", model=mid))
-    r = attempt(start(mid))
+    r = attempt(start, mid)
     if r.failed and r.kind != "timeout":
         fail(r.kind, r.message)
     for tick in every(3, timeout=wait):

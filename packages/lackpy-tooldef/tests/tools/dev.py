@@ -1,4 +1,4 @@
-from tooldef import (service, bearer, secret, Record, Json, Stream, Path, fn, adapter, scope, hold, setting, part,
+from tooldef import (service, bearer, secret, Record, Json, Stream, Path, fn, adapter, scope, setting, part,
                      get, post, fail, note, attempt, every, coalesce)
 
 dev = service(
@@ -214,7 +214,7 @@ def borrowed(model: str, restore: bool = setting("device.restore", False, env="D
     """`model` loaded for one job. Say what the device unloaded. With restore, give it back."""
     before = running().running
     ensure_loaded(model)
-    hold()
+    yield
     up = running().running
     gone = [m for m in before if m not in up]
     names = ", ".join(gone)

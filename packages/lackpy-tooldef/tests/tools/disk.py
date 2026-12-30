@@ -12,7 +12,7 @@ class DiskAnswer(Record):
 def disk() -> DiskAnswer:
     """Space the models take, and the whole disk."""
     models = models_storage()
-    whole = attempt(sys_storage())
+    whole = attempt(sys_storage)
     if whole.failed and whole.kind != "not-found":
         fail(whole.kind, whole.message)
     return DiskAnswer(whole=whole.value if whole.ok else None,
