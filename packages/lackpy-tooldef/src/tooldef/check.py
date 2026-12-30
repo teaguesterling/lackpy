@@ -691,6 +691,8 @@ class Checker:
             return argt[0] if argt and argt[0] is not None and argt[0].kind != "list" else (argt[0].arg if argt and argt[0] else None)
         if name == "ints":
             return Ty("list", INT)
+        if name == "json_int":
+            return Ty("opt", INT)
         if name in ("unique", "sort_by"):
             return argt[0] if argt else None
         if name == "entries":

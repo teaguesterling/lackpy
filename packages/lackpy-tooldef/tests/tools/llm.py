@@ -43,7 +43,7 @@ class Shown(Record):
     template: str = ""
     details: Details | None = None
     capabilities: list[str] = []
-    model_info: Json | None = None
+    model_info: dict[str, Json] | None = None
 
 class ChatMessage(Record):
     role: str

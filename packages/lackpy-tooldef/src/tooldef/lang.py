@@ -9,7 +9,7 @@ import builtins, contextlib, contextvars, functools, inspect, typing
 
 from . import rt
 from .rt import (Entry, Json, Literal, Path, Record, Res, Result, Secret, Stream, StoreDecl, Tick, ToolFail, attempt,
-                 coalesce, entries, ints, iso_date, pad, part, sort_by, unique)
+                 coalesce, entries, ints, iso_date, json_int, pad, part, sort_by, unique)
 
 _CTX = contextvars.ContextVar("tooldef_ctx", default=None)
 
@@ -223,5 +223,5 @@ sum = rt._sum                       # the built-in, and the result stays in the 
 
 __all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "Secret", "Stream", "Tick", "adapter",
            "attempt", "bearer", "coalesce", "delete", "emit", "entries", "every", "fail", "flag", "fn", "get", "ints",
-           "iso_date", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "store",
+           "iso_date", "json_int", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "store",
            "tool", "unique"]

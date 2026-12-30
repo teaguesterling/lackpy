@@ -210,6 +210,13 @@ def entries(d):
     return [Entry(k, v) for k, v in d.items()]
 
 
+def json_int(v):
+    """R85.6: the value of a Json that is a whole number in the range of R72 (a float such as 3.0 gives 3); None otherwise."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 2 ** 53 or v != int(v):
+        return None
+    return int(v)
+
+
 def part(data, filename=None, content_type=None):
     return {"data": data, "filename": filename, "content_type": content_type}
 

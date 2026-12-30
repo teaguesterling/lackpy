@@ -252,6 +252,9 @@ export function isoDate(daysAgo = 0, today = null) {
 export function entries(d) {
     return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
+export function json_int(v) {
+    return typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2 ** 53 ? v : null;
+}
 export function enumerate(xs) {
     return xs.map((x, i) => [i, x]);
 }

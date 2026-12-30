@@ -262,6 +262,10 @@ export function entries(d: Record<string, any>): Entry[] {
   return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
 
+export function json_int(v: any): number | null {      // R85.6
+  return typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2 ** 53 ? v : null;
+}
+
 export function enumerate(xs: any[]): [number, any][] {
   return xs.map((x, i) => [i, x]);
 }

@@ -40,7 +40,8 @@
     "embedding"
    ],
    "can_embed": true,
-   "template_lines": 1
+   "template_lines": 1,
+   "context_length": 0
   },
   "flags": [],
   "notes": [],

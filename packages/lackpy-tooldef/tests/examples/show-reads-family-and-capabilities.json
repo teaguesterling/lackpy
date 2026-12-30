@@ -51,7 +51,8 @@
     "tools"
    ],
    "can_embed": false,
-   "template_lines": 3
+   "template_lines": 3,
+   "context_length": 32768
   },
   "flags": [],
   "notes": [],

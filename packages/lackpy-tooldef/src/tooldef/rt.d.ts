@@ -94,6 +94,7 @@ export interface Entry {
     value: any;
 }
 export declare function entries(d: Record<string, any>): Entry[];
+export declare function json_int(v: any): number | null;
 export declare function enumerate(xs: any[]): [number, any][];
 export declare function zip(...xs: any[][]): any[][];
 export declare function range(a: number, b?: number, step?: number): number[];
