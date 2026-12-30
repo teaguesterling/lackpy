@@ -2,7 +2,7 @@
 import ast, keyword, pathlib, sys, itertools, types
 
 from .ir import dict_to_node
-from .source import safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES
+from .source import safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, FREE_BUILTINS, TOOLDEF_NAMES
 
 RT = pathlib.Path(__file__).with_name("rt.py").read_text()
 OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
@@ -78,6 +78,8 @@ def _stmts(dicts, lower):
         for x in ast.walk(raw):
             if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store) and x.id in RESERVED_NAMES:
                 raise ValueError(f"a body binds {x.id!r}, a Python builtin or a name the generated module uses")
+            if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id in RESERVED_NAMES - FREE_BUILTINS - TOOLDEF_NAMES:
+                raise ValueError(f"a body loads {x.id!r}, a name the generated module uses")
             if isinstance(x, ast.AnnAssign) and x.value is None:
                 raise ValueError("a body has an annotation without a value")
         n = lower.visit(raw)

@@ -9,7 +9,7 @@ from lackpy.lang import validate
 
 from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
-                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META)
+                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS)
 
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
@@ -32,7 +32,6 @@ ALLOWED_EXPR = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.A
                 ast.keyword, ast.comprehension, ast.withitem, ast.expr_context, ast.operator, ast.boolop,
                 ast.unaryop, ast.cmpop)
 STR_METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
-FREE_BUILTINS = {"list", "dict", "tuple", "bool", "float", "range", "sorted", "abs", "round", "zip"}     # pure builtins a body may name
 BOOLISH = Ty("name", "bool")
 INT, STR, FLOAT = Ty("name", "int"), Ty("name", "str"), Ty("name", "float")
 
@@ -322,7 +321,11 @@ class Checker:
         module also holds ctx, imported modules and runtime classes; an attribute chain from them reaches the settings,
         the service object or the process environment (spec 6.3.2: the language has no environment access)."""
         body = body_of(d.node)
-        bound = {n for n, _t, _d, _m in params_of(d.node)} | set(self.defs.defs) | TOOLDEF_NAMES | FREE_BUILTINS
+        for n, _t, _d, _m in params_of(d.node):
+            if n in RESERVED_NAMES:
+                self.add("reserved-bind", f"parameter {n!r} is a Python builtin or a name the generated module uses; choose another name", d.node)
+        # a definition named like a generated name binds nothing in a body: it may be outside the closure, so it is not emitted
+        bound = {n for n, _t, _d, _m in params_of(d.node)} | (set(self.defs.defs) - RESERVED_NAMES) | TOOLDEF_NAMES | FREE_BUILTINS
         stored = {n.id: n for st in body for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
         for name, node in stored.items():
             if name in RESERVED_NAMES:

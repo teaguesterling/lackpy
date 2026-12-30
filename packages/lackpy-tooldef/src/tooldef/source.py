@@ -272,6 +272,7 @@ def _rt_names():
 
 
 RESERVED_NAMES = _rt_names()
+FREE_BUILTINS = {"list", "dict", "tuple", "bool", "float", "range", "sorted", "abs", "round", "zip"}     # pure builtins a body may name
 
 
 # ---- stores: one kind, get / set / append ------------------------------------------------
