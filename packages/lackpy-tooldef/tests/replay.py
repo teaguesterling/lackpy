@@ -103,7 +103,12 @@ def module_for(ex):
     return load_module(generate(build_tool_ir(defs, ex["tool"])))
 
 
-def replay(ex, m=None):
+def replay(ex, m=None, direct=False):
+    """Replay one example. direct=True runs the tool file itself through tooldef.direct (the reference run); the default
+    runs the generated module."""
+    if direct:
+        from tooldef import direct as d
+        m = d.load(FIT / f"{ex['file']}.py")
     m = m or module_for(ex)
     log, clock = [], Clock()
     svc = ReplaySvc(ex["replies"], log)
@@ -112,15 +117,20 @@ def replay(ex, m=None):
     if "today" in ex:
         import datetime
         today = datetime.date.fromisoformat(ex["today"])
-        m.iso_date = lambda days_ago=0: (today - datetime.timedelta(days=days_ago)).isoformat()
+        fake = lambda days_ago=0: (today - datetime.timedelta(days=days_ago)).isoformat()
+        for mod in (d.modules(m) if direct else [m]):          # a direct run has one namespace for each tool file
+            if hasattr(mod, "iso_date"):
+                mod.iso_date = fake
     kw = {"stores": store, "settings": ex.get("settings")}
     if ex.get("clock") == "fake":
         kw.update(clock=clock.now, sleep=clock.sleep)
     out = {}
+    run = (lambda *a, **k: d.run(getattr(m, ex["tool"]), *a, **k)) if direct else m.run
+    fail_t = d.ToolFail if direct else m.ToolFail
     try:
-        r = m.run(svc, ad, **kw, **dec(ex["params"]))
+        r = run(svc, ad, **kw, **dec(ex["params"]))
         out.update(json=enc(r["json"]), flags=r["flags"], notes=r["notes"])
-    except m.ToolFail as e:
+    except fail_t as e:
         out["fail"] = {"kind": e.kind, "message": e.message, **({"status": e.status} if e.status is not None else {})}
     out["log"] = log
     if store is not None:

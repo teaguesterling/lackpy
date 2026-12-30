@@ -72,6 +72,22 @@ A request in `log` has `method`, the percent-encoded `path`, and `query` and `js
 comment text above is for reading only; a real file has no comments. An example for a tool that sorts holds a tie (R25),
 and a header-only tool has an example with no replies (R15).
 
+## The direct run
+
+The tool file is also Python. `from tooldef import tool, fn, Record, ...` gives real objects (`tooldef.lang`), and
+`tooldef.direct` runs a file with them, as the reference for the other targets (spec 13.6):
+
+```python
+from tooldef import direct
+mod = direct.load("tests/tools/load.py")        # runs the check first; a file with a diagnostic raises CheckFailed
+out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fast")   # the contract of a generated run()
+```
+
+The built-ins and the run time are the functions in `rt.py`, imported, not copied. `load` rewrites three forms before it
+runs the file, because plain Python cannot say them: `attempt(call)` becomes `attempt(lambda: call)`, `hold()` in a
+`@scope` becomes `yield`, and an f-string path of an op quotes its values. `tests/test_examples_direct.py` replays every
+example through it.
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
