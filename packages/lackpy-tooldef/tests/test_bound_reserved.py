@@ -99,3 +99,38 @@ def test_check_refuses_a_record_field_type_that_is_not_a_data_type():
 def test_check_accepts_a_record_field_of_a_data_type_or_another_record():
     src = HEAD + "class S(Record):\n    b: int\nclass R(Record):\n    a: list[int]\n    s: S\n    o: str | None = None\n@tool\ndef t() -> R:\n    return R(a=[1], s=S(b=1))\n"
     assert "field-type" not in rules(src)
+
+
+# ---- a parameter binds its name too; a definition that is not in the closure is not emitted, so it binds nothing ------
+ANN = "from typing import Annotated\n"
+PARAMS = {
+    "param-ctx": "@tool\ndef t(ctx: int = 1) -> int:\n    return ctx.settings\n",
+    "param-contextlib": "@tool\ndef t(contextlib: int = 1) -> int:\n    return contextlib.os.environ['CANARY_ENV']\n",
+    "param-renamed-by-P": "@tool\ndef t(contextlib: Annotated[int, P(name='x')] = 1) -> int:\n    return contextlib.os.environ['CANARY_ENV']\n",
+    "helper-param-renamed-by-P": "@fn\ndef f(time: Annotated[int, P(name='x')]) -> int:\n    return time.time\n@tool\ndef t() -> int:\n    return f(1)\n",
+    "param-builtin": "@tool\ndef t(len: int = 1) -> int:\n    return len\n",
+}
+UNEMITTED = {
+    "def-ctx-not-called": "@fn\ndef ctx(a: int) -> int:\n    return a\n@tool\ndef t() -> int:\n    return ctx.settings\n",
+    "record-contextlib-not-called": "class contextlib(Record):\n    a: int\n@tool\ndef t() -> int:\n    return contextlib.os.environ['CANARY_ENV']\n",
+}
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_check_refuses_a_parameter_that_has_a_reserved_name(name):
+    assert "reserved-bind" in rules(ANN + HEAD.replace("Record\n", "Record, P\n") + PARAMS[name])
+
+
+@pytest.mark.parametrize("name", PARAMS)
+def test_generate_refuses_it_when_the_check_result_is_forged(name):
+    ir = build_tool_ir(load_source(ANN + HEAD.replace("Record\n", "Record, P\n") + PARAMS[name]), "t")
+    ir["check"] = []
+    with pytest.raises(ValueError):
+        generate(ir)
+
+
+@pytest.mark.parametrize("name", UNEMITTED)
+def test_a_reserved_name_loaded_in_a_body_is_free_even_when_a_definition_has_that_name(name):
+    ir = build_tool_ir(load_source(HEAD + UNEMITTED[name]), "t")
+    assert ir["check"] != []                    # the tool's own check result carries the refusal, not only the file's
+    assert any(c.startswith("free-name") for c in ir["check"])
