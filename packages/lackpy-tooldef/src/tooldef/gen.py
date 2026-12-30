@@ -1,5 +1,5 @@
 """Stage d: IR -> one runnable Python module per tool (standard library only; the runtime in rt.py is pasted at the top)."""
-import ast, pathlib, sys, itertools, types
+import ast, keyword, pathlib, sys, itertools, types
 
 from .ir import dict_to_node
 from .source import safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES
@@ -166,14 +166,36 @@ def gen_scope(d, lower):
     return head + "\n" + body + tail
 
 
+def _ident(n, what, kind):
+    """Every name that generate() writes into source passes here first. kind: def (tool, fn, scope, op, store, record),
+    param, field. A field may be called id (a class attribute); a def or a parameter may not take a builtin or a generated name."""
+    if not (isinstance(n, str) and n.isascii() and n.isidentifier()) or keyword.iskeyword(n) or (n.startswith("__") and n.endswith("__")):
+        raise ValueError(f"{what} name {n!r} is not a plain identifier")
+    if kind in ("def", "param") and n in RESERVED_NAMES:
+        raise ValueError(f"{n!r} is a Python builtin or a name the generated module uses")
+
+
+def _check_names(t, defs):
+    _ident(t["name"], "tool", "def")
+    for p in t["params"]:
+        _ident(p["name"], "parameter", "param")
+    for key, d in defs.items():
+        for n in (key, d["name"]):
+            _ident(n, d["kind"], "def")
+            if d["kind"] == "fn" and n.startswith("_"):
+                raise ValueError(f"fn name {n!r} starts with an underscore; the generated module uses those")
+        for p in d.get("params", ()):
+            _ident(p["name"], "parameter", "param")
+        for f in d.get("fields", ()):
+            _ident(f["name"], "field", "field")
+
+
 def generate(t):
     """tool IR -> source text of a module with run(svc, adapters, settings=None, clock=None, sleep=None, stores=None, **params)."""
     if t.get("check") != []:
         raise ValueError(f"{t.get('name')}: generate() needs a tool whose check passed; check said {t.get('check')!r}")
     defs = t["defs"]
-    for n in [t["name"], *defs]:
-        if n in RESERVED_NAMES:
-            raise ValueError(f"{n!r} is a Python builtin or a name the generated module uses")
+    _check_names(t, defs)
     kinds = {n: d["kind"] for n, d in defs.items()}
     kinds[t["name"]] = "tool"
     lower = Lower(kinds)

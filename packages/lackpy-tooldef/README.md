@@ -15,6 +15,8 @@ tools. The front end reads the file with `ast`, never imports or runs it, and ch
 | c. describe | `tooldef.describe` | a tool record: parameters, calls, effect, state, display hints |
 | d. generate | `tooldef.gen`, `tooldef.rt` | one runnable Python module for each tool, standard library only |
 
+`generate()` takes the IR that `build_tool_ir` made in the same process. It checks every name it writes, but it does not check bodies again, so an IR from an untrusted source is out of scope.
+
 ## What a tool file can say
 
 - **Display hints.** A record field may carry `H(label="...", unit="...")` inside `Annotated`. A tool may carry

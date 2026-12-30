@@ -2,14 +2,14 @@
 
 The type pass is best effort: an expression whose type it cannot work out is skipped, never refused.
 """
-import ast
+import ast, keyword
 from dataclasses import dataclass
 
 from lackpy.lang import validate
 
 from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
-                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES)
+                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META)
 
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
@@ -32,6 +32,7 @@ ALLOWED_EXPR = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.A
                 ast.keyword, ast.comprehension, ast.withitem, ast.expr_context, ast.operator, ast.boolop,
                 ast.unaryop, ast.cmpop)
 STR_METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
+FREE_BUILTINS = {"list", "dict", "tuple", "bool", "float", "range", "sorted", "abs", "round", "zip"}     # pure builtins a body may name
 BOOLISH = Ty("name", "bool")
 INT, STR, FLOAT = Ty("name", "int"), Ty("name", "str"), Ty("name", "float")
 
@@ -51,6 +52,10 @@ class Diagnostic:
 class Report:
     diagnostics: list
     waived: list            # (where, rule_id, message)
+
+
+def is_dunder(n):
+    return n.startswith("__") and n.endswith("__")
 
 
 def key_of(e):
@@ -139,6 +144,12 @@ class Checker:
             self.where = d.name
             if d.name in RESERVED_NAMES:
                 self.add("name", f"{d.name!r} is a Python builtin or a name the generated module uses; choose another name", d.node)
+            if d.kind in ("store", "record") and is_dunder(d.name):
+                self.add("name", f"{d.name!r}: a dunder name is not allowed", d.node)
+            if d.kind == "fn" and d.name.startswith("_"):
+                self.add("name", f"{d.name!r}: a helper name does not start with an underscore (the generated module uses those)", d.node)
+            if d.kind in ("tool", "fn", "scope", "op"):
+                self.check_param_meta(d)
             if d.kind == "op":
                 self.check_op(d)
             elif d.kind in ("tool", "fn", "scope"):
@@ -146,6 +157,9 @@ class Checker:
             elif d.kind == "store":
                 self.check_store(d)
             elif d.kind == "record":
+                for n, _ty, _v, _m in record_fields(d):
+                    if is_dunder(n):
+                        self.add("name", f"{d.name}.{n}: a dunder field name is not allowed", d.node)
                 self.check_record_hints(d)
                 self.check_record_defaults(d)
         return Report(self.diags, self.waived)
@@ -233,6 +247,16 @@ class Checker:
             self.add("store", f"{sd.name}.{op}() takes {want}, not {got}", call)
         return None
 
+    # -- parameter hints: Annotated[T, P(...)] takes only the known keys; a name is a plain identifier
+    def check_param_meta(self, d):
+        for pname, _ty, _v, meta in params_of(d.node):
+            for k, v in meta.items():
+                if k not in PARAM_META:
+                    self.add("param-meta", f"{pname}: P({k}=...) is not a parameter hint; the hints are {sorted(PARAM_META)}", d.node)
+                elif k == "name" and not (isinstance(v, str) and v.isascii() and v.isidentifier() and not keyword.iskeyword(v)
+                                          and not is_dunder(v) and v not in RESERVED_NAMES):
+                    self.add("param-meta", f"{pname}: P(name={v!r}) must be a plain identifier that is not a keyword, a builtin or a name the generated module uses", d.node)
+
     # -- display hints
     def check_record_hints(self, d):
         for n, _ty, _v, meta in record_fields(d):
@@ -280,6 +304,7 @@ class Checker:
         if d.kind == "tool":
             self.check_columns(d)
         self.lackpy_tier(d)
+        self.check_free_names(d)
         for st in body_of(fn):
             for n in ast.walk(st):
                 self.subset_node(n, d)
@@ -289,6 +314,20 @@ class Checker:
             env[name] = ty
         self.env = env
         self.block(body_of(fn), {})
+
+    def check_free_names(self, d):
+        """A name loaded in a body is a parameter, a local, a definition of the closure or a tooldef name. The generated
+        module also holds ctx, imported modules and runtime classes; an attribute chain from them reaches the settings,
+        the service object or the process environment (spec 6.3.2: the language has no environment access)."""
+        body = body_of(d.node)
+        bound = {n for n, _t, _d, _m in params_of(d.node)} | set(self.defs.defs) | TOOLDEF_NAMES | FREE_BUILTINS
+        bound |= {n.id for st in body for n in ast.walk(st) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        seen = set()
+        for st in body:
+            for n in ast.walk(st):
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in bound and n.id not in seen:
+                    seen.add(n.id)
+                    self.add("free-name", f"{n.id!r} is not a parameter, a local, a definition or a tooldef name", n)
 
     def lackpy_tier(self, d):
         fn = ast.parse(ast.unparse(d.node)).body[0]

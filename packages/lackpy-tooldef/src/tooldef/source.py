@@ -7,6 +7,8 @@ BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique
 STMT_FUNCS = {"fail", "flag", "note", "emit", "hold"}          # statement-level forms
 SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
+# keys of Annotated[T, P(...)] on a parameter. "name" is checked as an identifier; setting, default, required are not hints.
+PARAM_META = frozenset({"help", "pattern", "min", "max", "label", "unit", "name"})
 EFFECT_ORDER = {"read": 0, "infer": 1, "control": 2}
 
 

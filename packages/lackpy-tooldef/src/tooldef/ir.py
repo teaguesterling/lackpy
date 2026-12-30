@@ -2,7 +2,7 @@
 import ast
 
 from .check import check_report
-from .source import (Defs, EFFECT_ORDER, body_of, callee, calls_in, docstring, effect_of, op_effect, params_of,
+from .source import (Defs, PARAM_META, EFFECT_ORDER, body_of, callee, calls_in, docstring, effect_of, op_effect, params_of,
                      parse_type, record_fields, store_call, store_info, TOOLDEF_NAMES)
 
 
@@ -67,7 +67,7 @@ def param_ir(name, ty, default, meta):
         p["required"] = True
     if ty is not None and ty.kind == "lit":
         p["choices"] = list(ty.arg)
-    p.update({k: v for k, v in meta.items()})
+    p.update({k: v for k, v in meta.items() if k in PARAM_META})      # setting, default, required are not hints
     return p
 
 
