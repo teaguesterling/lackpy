@@ -187,8 +187,8 @@ def every(interval, timeout):
 # ---- stores ------------------------------------------------------------------------------------
 class _Store(StoreDecl):
     """The same declaration the generated module makes; the operations go to the current context's binding."""
-    def __init__(self, name, tp, default=None, per=None):
-        super().__init__(name, tp, default, None)
+    def __init__(self, name, tp, default=None, per=None, best_effort=False):
+        super().__init__(name, tp, default, None, best_effort)
         self.per_service = per                          # the service object; direct.load sets .per to its variable name
 
     def get(self):
@@ -201,8 +201,8 @@ class _Store(StoreDecl):
         current().store(self).append(item)
 
 
-def store(name, tp, default=None, per=None):
-    return _Store(name, tp, default, per)
+def store(name, tp, default=None, per=None, best_effort=False):
+    return _Store(name, tp, default, per, best_effort)
 
 
 # ---- display hints: a surface may ignore them, so they only keep their values --------------------
