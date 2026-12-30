@@ -1,0 +1,62 @@
+{
+ "name": "chat-no-options-leaves-the-field-out",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "llama3.2",
+      "message": {
+       "role": "assistant",
+       "content": "ok"
+      },
+      "done": true,
+      "done_reason": "stop",
+      "prompt_eval_count": 1,
+      "eval_count": 1
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "model": "llama3.2",
+   "reply": "ok",
+   "prompt_tokens": 1,
+   "reply_tokens": 1
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": false
+    }
+   }
+  ],
+  "store_after": {
+   "recent-prompts": [
+    "hi"
+   ]
+  }
+ },
+ "settings": {},
+ "store_before": {}
+}

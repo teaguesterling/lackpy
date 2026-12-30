@@ -53,6 +53,7 @@ class ChatBody(Record):
     model: str
     messages: list[ChatMessage]
     stream: bool = False
+    options: Json | None = None
 
 class ChatDone(Record):
     model: str = ""
