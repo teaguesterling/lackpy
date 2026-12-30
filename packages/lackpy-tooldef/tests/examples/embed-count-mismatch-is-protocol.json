@@ -1,0 +1,55 @@
+{
+ "name": "embed-count-mismatch-is-protocol",
+ "file": "embed",
+ "tool": "embed",
+ "params": {
+  "texts": [
+   "a",
+   "b"
+  ]
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "nomic-embed-text",
+      "embeddings": [
+       [
+        0.5,
+        -0.25,
+        0.125
+       ]
+      ],
+      "total_duration": 14143917,
+      "load_duration": 1019500,
+      "prompt_eval_count": 8
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "protocol",
+   "message": "asked for 2 vectors, got 1"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "a",
+      "b"
+     ]
+    }
+   }
+  ]
+ }
+}

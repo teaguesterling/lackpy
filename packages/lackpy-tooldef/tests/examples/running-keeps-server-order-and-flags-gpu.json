@@ -1,0 +1,71 @@
+{
+ "name": "running-keeps-server-order-and-flags-gpu",
+ "file": "running",
+ "tool": "running",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/ps",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "models": [
+       {
+        "name": "qwen2.5:7b",
+        "model": "qwen2.5:7b",
+        "size": 5333539840,
+        "digest": "845dbda0ea48",
+        "details": {
+         "format": "gguf",
+         "family": "qwen2",
+         "families": null,
+         "parameter_size": "7.6B",
+         "quantization_level": "Q4_K_M"
+        },
+        "expires_at": "2025-11-02T10:05:13.1Z",
+        "size_vram": 5333539840
+       },
+       {
+        "name": "nomic-embed-text:latest",
+        "model": "nomic-embed-text:latest",
+        "size": 849000000,
+        "digest": "0a109f422b47",
+        "expires_at": "2025-11-02T10:01:00Z",
+        "size_vram": 0
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [
+   {
+    "name": "qwen2.5:7b",
+    "size": 5333539840,
+    "vram": 5333539840,
+    "expires": "2025-11-02T10:05:13.1Z",
+    "on_gpu": true
+   },
+   {
+    "name": "nomic-embed-text:latest",
+    "size": 849000000,
+    "vram": 0,
+    "expires": "2025-11-02T10:01:00Z",
+    "on_gpu": false
+   }
+  ],
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/ps"
+   }
+  ]
+ }
+}

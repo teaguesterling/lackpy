@@ -1,0 +1,29 @@
+{
+ "name": "running-timeout",
+ "file": "running",
+ "tool": "running",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/ps",
+   "replies": [
+    {
+     "error": "timeout"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/ps"
+   }
+  ]
+ }
+}

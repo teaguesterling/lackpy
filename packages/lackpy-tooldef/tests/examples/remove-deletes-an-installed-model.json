@@ -1,0 +1,38 @@
+{
+ "name": "remove-deletes-an-installed-model",
+ "file": "remove",
+ "tool": "remove",
+ "params": {
+  "name": "tiny:test"
+ },
+ "replies": [
+  {
+   "method": "DELETE",
+   "path": "/delete",
+   "replies": [
+    {
+     "status": 200,
+     "body": null
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "name": "tiny:test",
+   "removed": true
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "DELETE",
+    "path": "/delete",
+    "json": {
+     "model": "tiny:test"
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "name": "embed-timeout",
+ "file": "embed",
+ "tool": "embed",
+ "params": {
+  "texts": [
+   "a"
+  ]
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "error": "timeout"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "a"
+     ]
+    }
+   }
+  ]
+ }
+}

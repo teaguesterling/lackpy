@@ -1,0 +1,117 @@
+{
+ "name": "models-sorted-largest-first-ties-keep-server-order",
+ "file": "models",
+ "tool": "models",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/tags",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "models": [
+       {
+        "name": "llama3.2:3b",
+        "model": "llama3.2:3b",
+        "modified_at": "2025-11-02T09:14:31.5Z",
+        "size": 2019393189,
+        "digest": "a80c4f17acd5",
+        "details": {
+         "format": "gguf",
+         "family": "llama",
+         "families": [
+          "llama"
+         ],
+         "parameter_size": "3.2B",
+         "quantization_level": "Q4_K_M"
+        }
+       },
+       {
+        "name": "qwen2.5:7b",
+        "model": "qwen2.5:7b",
+        "modified_at": "2025-10-20T17:02:11.9Z",
+        "size": 4683087332,
+        "digest": "845dbda0ea48",
+        "details": {
+         "format": "gguf",
+         "family": "qwen2",
+         "families": [
+          "qwen2"
+         ],
+         "parameter_size": "7.6B",
+         "quantization_level": "Q4_K_M"
+        }
+       },
+       {
+        "name": "nomic-embed-text:latest",
+        "model": "nomic-embed-text:latest",
+        "modified_at": "2025-09-30T08:00:00Z",
+        "size": 274302450,
+        "digest": "0a109f422b47",
+        "details": {
+         "format": "gguf",
+         "family": "nomic-bert",
+         "families": [
+          "nomic-bert"
+         ],
+         "parameter_size": "137M",
+         "quantization_level": "F16"
+        }
+       },
+       {
+        "name": "tiny:test",
+        "model": "tiny:test",
+        "modified_at": "2025-09-01T00:00:00Z",
+        "size": 274302450,
+        "digest": "ffff"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [
+   {
+    "name": "qwen2.5:7b",
+    "size": 4683087332,
+    "params": "7.6B",
+    "quant": "Q4_K_M",
+    "modified": "2025-10-20T17:02:11.9Z"
+   },
+   {
+    "name": "llama3.2:3b",
+    "size": 2019393189,
+    "params": "3.2B",
+    "quant": "Q4_K_M",
+    "modified": "2025-11-02T09:14:31.5Z"
+   },
+   {
+    "name": "nomic-embed-text:latest",
+    "size": 274302450,
+    "params": "137M",
+    "quant": "F16",
+    "modified": "2025-09-30T08:00:00Z"
+   },
+   {
+    "name": "tiny:test",
+    "size": 274302450,
+    "params": "",
+    "quant": "",
+    "modified": "2025-09-01T00:00:00Z"
+   }
+  ],
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/tags"
+   }
+  ]
+ }
+}

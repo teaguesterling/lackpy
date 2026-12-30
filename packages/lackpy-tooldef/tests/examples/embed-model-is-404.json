@@ -1,0 +1,44 @@
+{
+ "name": "embed-model-is-404",
+ "file": "embed",
+ "tool": "embed",
+ "params": {
+  "texts": [
+   "a"
+  ],
+  "model": "nope"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 404,
+     "body": {
+      "error": "model \"nope\" not found, try pulling it first"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "not-found",
+   "status": 404
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nope",
+     "input": [
+      "a"
+     ]
+    }
+   }
+  ]
+ }
+}

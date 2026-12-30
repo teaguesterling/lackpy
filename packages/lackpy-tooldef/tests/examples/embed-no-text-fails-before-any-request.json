@@ -1,0 +1,17 @@
+{
+ "name": "embed-no-text-fails-before-any-request",
+ "file": "embed",
+ "tool": "embed",
+ "params": {
+  "texts": []
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "empty",
+   "message": "no text to embed"
+  },
+  "log": []
+ }
+}

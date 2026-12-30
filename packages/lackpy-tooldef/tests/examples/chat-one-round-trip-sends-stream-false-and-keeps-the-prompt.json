@@ -1,0 +1,67 @@
+{
+ "name": "chat-one-round-trip-sends-stream-false-and-keeps-the-prompt",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "llama3.2",
+      "created_at": "2025-11-02T10:00:00.1Z",
+      "message": {
+       "role": "assistant",
+       "content": "Hello there."
+      },
+      "done": true,
+      "done_reason": "stop",
+      "total_duration": 5191566416,
+      "load_duration": 2154458,
+      "prompt_eval_count": 26,
+      "prompt_eval_duration": 383809000,
+      "eval_count": 3,
+      "eval_duration": 4799921000
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "model": "llama3.2",
+   "reply": "Hello there.",
+   "prompt_tokens": 26,
+   "reply_tokens": 3
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": false
+    }
+   }
+  ],
+  "store_after": {
+   "recent-prompts": [
+    "hi"
+   ]
+  }
+ }
+}

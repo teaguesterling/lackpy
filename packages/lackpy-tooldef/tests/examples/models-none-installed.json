@@ -1,0 +1,32 @@
+{
+ "name": "models-none-installed",
+ "file": "models",
+ "tool": "models",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/tags",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "models": []
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [],
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/tags"
+   }
+  ]
+ }
+}

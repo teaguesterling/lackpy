@@ -1,0 +1,34 @@
+{
+ "name": "show-unreachable",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "m"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "error": "unreachable"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "unreachable"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "m"
+    }
+   }
+  ]
+ }
+}

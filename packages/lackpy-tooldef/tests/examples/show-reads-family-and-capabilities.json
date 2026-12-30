@@ -1,0 +1,68 @@
+{
+ "name": "show-reads-family-and-capabilities",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "qwen2.5:7b"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "modelfile": "# Modelfile\nFROM qwen2.5:7b",
+      "parameters": "stop \"<|im_end|>\"",
+      "template": "{{ .System }}\n{{ .Prompt }}\n",
+      "details": {
+       "format": "gguf",
+       "family": "qwen2",
+       "families": [
+        "qwen2"
+       ],
+       "parameter_size": "7.6B",
+       "quantization_level": "Q4_K_M"
+      },
+      "model_info": {
+       "general.architecture": "qwen2",
+       "qwen2.context_length": 32768,
+       "general.parameter_count": 7615616512
+      },
+      "capabilities": [
+       "completion",
+       "tools"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "name": "qwen2.5:7b",
+   "family": "qwen2",
+   "params": "7.6B",
+   "quant": "Q4_K_M",
+   "capabilities": [
+    "completion",
+    "tools"
+   ],
+   "can_embed": false,
+   "template_lines": 3
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "qwen2.5:7b"
+    }
+   }
+  ]
+ }
+}
