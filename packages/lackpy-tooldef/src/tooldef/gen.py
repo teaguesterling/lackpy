@@ -133,6 +133,8 @@ def gen_record(d, known):
 def gen_store(d, known):
     if not safe_type(d["type"], known):
         raise ValueError(f"store {d['name']}: unsafe type {d['type']!r}")
+    if not isinstance(d["best_effort"], bool):
+        raise ValueError(f"store {d['name']}: best_effort is a bool, not {d['best_effort']!r}")
     default = repr(literal_value(dict_to_node(d["default"]))) if d["default"] is not None else "None"
     return f"{d['name']} = StoreDecl({d['store']!r}, {d['type']}, {default}, {d['per']!r}, {d['best_effort']!r})"
 

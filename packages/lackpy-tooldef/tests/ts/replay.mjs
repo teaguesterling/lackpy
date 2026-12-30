@@ -49,11 +49,14 @@ class ReplaySvc {
   }
 }
 
+const rt = await import(pathToFileURL(path.join(modDir, "rt.js")).href);
+
 class MemStore {
-  constructor(before) { this.data = copy(before); }
-  get(name) { return this.data[name] ?? null; }
-  set(name, per, value) { this.data[name] = copy(value); }
-  append(name, per, item) { (this.data[name] ??= []).push(copy(item)); }
+  constructor(before, fail) { this.data = copy(before); this.fail = fail; }
+  down(op) { if (this.fail && this.fail.ops.includes(op)) throw new rt.StoreError(this.fail.kind, this.fail.message ?? "down"); }
+  get(name) { this.down("get"); return this.data[name] ?? null; }
+  set(name, per, value) { this.down("set"); this.data[name] = copy(value); }
+  append(name, per, item) { this.down("append"); (this.data[name] ??= []).push(copy(item)); }
 }
 
 function adapter(spec, log) {
@@ -75,7 +78,7 @@ for (const file of readdirSync(exDir).filter((f) => f.endsWith(".json")).sort())
   const log = [];
   const svc = new ReplaySvc(ex.replies, log);
   const ad = Object.fromEntries(Object.entries(ex.adapters).map(([n, s]) => [n, adapter(s, log)]));
-  const store = ex.no_store ? null : new MemStore(ex.store_before ?? {});
+  const store = ex.no_store ? null : new MemStore(ex.store_before ?? {}, ex.store_fail);
   let t = 0;
   const opts = { params: dec(ex.params), settings: ex.settings, stores: store, today: ex.today };
   if (ex.clock === "fake") { opts.clock = () => t; opts.sleep = (s) => { t += s; }; }

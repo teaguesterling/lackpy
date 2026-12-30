@@ -465,21 +465,25 @@ export class StoreDecl {
     schema;
     def;
     per;
+    bestEffort;
     isList;
-    constructor(name, schema, def, per) {
+    constructor(name, schema, def, per, bestEffort = false) {
         this.name = name;
         this.schema = schema;
         this.def = def;
         this.per = per;
+        this.bestEffort = bestEffort;
         this.isList = schema.k === "list";
     }
 }
 export class Bound {
     decl;
     binding;
-    constructor(decl, binding) {
+    note;
+    constructor(decl, binding, note) {
         this.decl = decl;
         this.binding = binding;
+        this.note = note;
     }
     async run(fn) {
         if (!this.binding)
@@ -503,7 +507,14 @@ export class Bound {
         await this.run((b) => b.set(this.decl.name, this.decl.per, toJson(value), this.decl.isList));
     }
     async append(item) {
-        await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+        try {
+            await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+        }
+        catch (e) {
+            if (!(e instanceof ToolFail) || !this.decl.bestEffort)
+                throw e; // best_effort covers append only: set and get always fail
+            this.note?.(`${this.decl.name}: append failed (${e.kind}), the tool continues: ${e.message}`);
+        }
     }
 }
 // ---- context -------------------------------------------------------------------------------------
@@ -542,7 +553,7 @@ export class Ctx {
         this.notes.push(text);
     }
     store(decl) {
-        return new Bound(decl, this.stores);
+        return new Bound(decl, this.stores, (t) => this.note(t));
     }
     setting(name, dflt) {
         return has(this.settings, name) ? this.settings[name] : dflt;

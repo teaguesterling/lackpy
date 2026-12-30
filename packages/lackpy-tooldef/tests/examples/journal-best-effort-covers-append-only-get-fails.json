@@ -1,0 +1,21 @@
+{
+ "name": "journal-best-effort-covers-append-only-get-fails",
+ "file": "journal",
+ "tool": "read_journal",
+ "params": {},
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "offline"
+  },
+  "log": []
+ },
+ "store_fail": {
+  "kind": "offline",
+  "message": "down",
+  "ops": [
+   "get"
+  ]
+ }
+}

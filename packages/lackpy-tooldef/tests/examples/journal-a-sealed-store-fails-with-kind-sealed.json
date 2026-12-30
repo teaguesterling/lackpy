@@ -1,0 +1,22 @@
+{
+ "name": "journal-a-sealed-store-fails-with-kind-sealed",
+ "file": "journal",
+ "tool": "read_journal",
+ "params": {},
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "sealed",
+   "message": "journal: locked by the owner"
+  },
+  "log": []
+ },
+ "store_fail": {
+  "kind": "sealed",
+  "message": "locked by the owner",
+  "ops": [
+   "get"
+  ]
+ }
+}

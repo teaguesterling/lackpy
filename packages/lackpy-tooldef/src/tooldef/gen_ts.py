@@ -487,8 +487,11 @@ def gen_record(d, known):
 
 
 def gen_store(d, known):
+    if not isinstance(d["best_effort"], bool):
+        raise ValueError(f"store {d['name']}: best_effort is a bool, not {d['best_effort']!r}")
     return (f"const {d['name']} = new rt.StoreDecl({_js(d['store'])}, {_ty(d['type'], known)[1]}, "
-            f"{_js(literal_value(dict_to_node(d['default']))) if d['default'] is not None else 'null'}, {_js(d['per'])});")
+            f"{_js(literal_value(dict_to_node(d['default']))) if d['default'] is not None else 'null'}, {_js(d['per'])}, "
+            f"{_js(d['best_effort'])});")
 
 
 def gen_op(d, em, known):

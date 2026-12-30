@@ -1,0 +1,20 @@
+{
+ "name": "journal-best-effort-successful-append-stores-the-item",
+ "file": "journal",
+ "tool": "log_it",
+ "params": {
+  "text": "x"
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 7,
+  "notes": [],
+  "store_after": {
+   "journal": [
+    "x"
+   ]
+  },
+  "log": []
+ }
+}

@@ -164,13 +164,15 @@ export declare class StoreDecl {
     schema: Schema;
     def: unknown;
     per: string | null;
+    bestEffort: boolean;
     isList: boolean;
-    constructor(name: string, schema: Schema, def: unknown, per: string | null);
+    constructor(name: string, schema: Schema, def: unknown, per: string | null, bestEffort?: boolean);
 }
 export declare class Bound {
     private decl;
     private binding;
-    constructor(decl: StoreDecl, binding: StoreBinding | null | undefined);
+    private note?;
+    constructor(decl: StoreDecl, binding: StoreBinding | null | undefined, note?: ((text: string) => void) | undefined);
     private run;
     get(): Promise<any>;
     set(value: any): Promise<void>;

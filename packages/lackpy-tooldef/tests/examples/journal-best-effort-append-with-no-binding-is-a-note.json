@@ -1,0 +1,18 @@
+{
+ "name": "journal-best-effort-append-with-no-binding-is-a-note",
+ "file": "journal",
+ "tool": "log_it",
+ "params": {
+  "text": "x"
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 7,
+  "notes": [
+   "journal: append failed (store), the tool continues: no store binding was given for 'journal'"
+  ],
+  "log": []
+ },
+ "no_store": true
+}

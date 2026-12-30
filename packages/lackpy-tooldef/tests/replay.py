@@ -68,18 +68,33 @@ class ReplaySvc:
         return r["status"], dec(r["body"])
 
 
+class Down(Exception):
+    """What a store binding raises: `tooldef_kind` is the kind of the failure (offline, sealed, ...)."""
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.tooldef_kind = kind
+
+
 class MemStore:
-    """The in-memory store binding: values by name. A list store is a list."""
-    def __init__(self, before):
+    """The in-memory store binding: values by name. A list store is a list. `fail` = {"kind", "message", "ops"} makes those ops raise."""
+    def __init__(self, before, fail=None):
         self.data = json.loads(json.dumps(before))
+        self.fail = fail
+
+    def _down(self, op):
+        if self.fail and op in self.fail["ops"]:
+            raise Down(self.fail["kind"], self.fail.get("message", "down"))
 
     def get(self, name, per, is_list):
+        self._down("get")
         return self.data.get(name)
 
     def set(self, name, per, value, is_list):
+        self._down("set")
         self.data[name] = json.loads(json.dumps(value))
 
     def append(self, name, per, item):
+        self._down("append")
         self.data.setdefault(name, []).append(json.loads(json.dumps(item)))
 
 
@@ -113,7 +128,7 @@ def replay(ex, m=None, direct=False):
     log, clock = [], Clock()
     svc = ReplaySvc(ex["replies"], log)
     ad = SimpleNamespace(**{n: adapter(s, n, log) for n, s in ex["adapters"].items()})
-    store = None if ex.get("no_store") else MemStore(ex.get("store_before", {}))
+    store = None if ex.get("no_store") else MemStore(ex.get("store_before", {}), ex.get("store_fail"))
     if "today" in ex:
         import datetime
         today = datetime.date.fromisoformat(ex["today"])

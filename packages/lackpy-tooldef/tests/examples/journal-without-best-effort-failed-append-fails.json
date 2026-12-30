@@ -1,0 +1,24 @@
+{
+ "name": "journal-without-best-effort-failed-append-fails",
+ "file": "journal",
+ "tool": "log_strict",
+ "params": {
+  "text": "x"
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "offline",
+   "message": "strict-journal: down"
+  },
+  "log": []
+ },
+ "store_fail": {
+  "kind": "offline",
+  "message": "down",
+  "ops": [
+   "append"
+  ]
+ }
+}

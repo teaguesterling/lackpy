@@ -462,13 +462,14 @@ export async function attempt(thunk: () => Promise<any>): Promise<Res> {
 /** What a tool file says about one store. */
 export class StoreDecl {
   isList: boolean;
-  constructor(public name: string, public schema: Schema, public def: unknown, public per: string | null) {
+  constructor(public name: string, public schema: Schema, public def: unknown, public per: string | null,
+              public bestEffort: boolean = false) {
     this.isList = schema.k === "list";
   }
 }
 
 export class Bound {
-  constructor(private decl: StoreDecl, private binding: StoreBinding | null | undefined) {}
+  constructor(private decl: StoreDecl, private binding: StoreBinding | null | undefined, private note?: (text: string) => void) {}
 
   private async run<T>(fn: (b: StoreBinding) => T | Promise<T>): Promise<T> {
     if (!this.binding) throw new ToolFail("store", `no store binding was given for ${repr(this.decl.name)}`);
@@ -488,7 +489,12 @@ export class Bound {
     await this.run((b) => b.set(this.decl.name, this.decl.per, toJson(value), this.decl.isList));
   }
   async append(item: any): Promise<void> {
-    await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+    try {
+      await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+    } catch (e) {
+      if (!(e instanceof ToolFail) || !this.decl.bestEffort) throw e;      // best_effort covers append only: set and get always fail
+      this.note?.(`${this.decl.name}: append failed (${e.kind}), the tool continues: ${e.message}`);
+    }
   }
 }
 
@@ -522,7 +528,7 @@ export class Ctx {
     this.notes.push(text);
   }
   store(decl: StoreDecl): Bound {
-    return new Bound(decl, this.stores);
+    return new Bound(decl, this.stores, (t) => this.note(t));
   }
   setting(name: string, dflt: unknown): any {
     return has(this.settings, name) ? this.settings[name] : dflt;
