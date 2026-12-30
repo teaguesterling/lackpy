@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
                  "iso_date", "enumerate", "entries", "coalesce"}
-STMT_FUNCS = {"fail", "flag", "note", "emit", "hold"}          # statement-level forms
+STMT_FUNCS = {"fail", "flag", "note", "emit"}          # statement-level forms
 SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
 # keys of Annotated[T, P(...)] on a parameter. "name" is checked as an identifier; setting, default, required are not hints.
@@ -182,8 +182,22 @@ def callee(call):
     return call.func.id if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) else None
 
 
+def attempted(call):
+    """attempt(f, a, k=v) -> the call f(a, k=v) that attempt makes (R75); anything else -> None."""
+    if callee(call) == "attempt" and call.args and isinstance(call.args[0], ast.Name):
+        return ast.copy_location(ast.Call(func=call.args[0], args=call.args[1:], keywords=call.keywords), call)
+    return None
+
+
 def calls_in(node):
-    return [n for n in ast.walk(node) if isinstance(n, ast.Call)]
+    """Every call in node, and for attempt(f, ...) also the call of f that it makes, so effects and closures see it."""
+    out = []
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call):
+            out.append(n)
+            if (a := attempted(n)) is not None:
+                out.append(a)
+    return out
 
 
 def body_of(fn):
