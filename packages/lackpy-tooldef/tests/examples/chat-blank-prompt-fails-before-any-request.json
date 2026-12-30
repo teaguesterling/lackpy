@@ -1,0 +1,18 @@
+{
+ "name": "chat-blank-prompt-fails-before-any-request",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "  "
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "empty",
+   "message": "nothing to ask"
+  },
+  "log": [],
+  "store_after": {}
+ }
+}

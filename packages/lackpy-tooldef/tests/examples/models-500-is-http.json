@@ -1,0 +1,33 @@
+{
+ "name": "models-500-is-http",
+ "file": "models",
+ "tool": "models",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/tags",
+   "replies": [
+    {
+     "status": 500,
+     "body": {
+      "error": "boom"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "http",
+   "status": 500
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/tags"
+   }
+  ]
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "name": "chat-reply-that-does-not-decode-is-protocol",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "llama3.2",
+      "message": {
+       "role": "assistant",
+       "content": 7
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": false
+    }
+   }
+  ]
+ }
+}

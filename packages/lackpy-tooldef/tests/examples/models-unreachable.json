@@ -1,0 +1,29 @@
+{
+ "name": "models-unreachable",
+ "file": "models",
+ "tool": "models",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/tags",
+   "replies": [
+    {
+     "error": "unreachable"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "unreachable"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/tags"
+   }
+  ]
+ }
+}

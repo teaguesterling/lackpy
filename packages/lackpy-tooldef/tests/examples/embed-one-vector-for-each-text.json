@@ -1,0 +1,75 @@
+{
+ "name": "embed-one-vector-for-each-text",
+ "file": "embed",
+ "tool": "embed",
+ "params": {
+  "texts": [
+   "a",
+   "b"
+  ]
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "nomic-embed-text",
+      "embeddings": [
+       [
+        0.5,
+        -0.25,
+        0.125
+       ],
+       [
+        0.0,
+        1.0,
+        2.0
+       ]
+      ],
+      "total_duration": 14143917,
+      "load_duration": 1019500,
+      "prompt_eval_count": 8
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "model": "nomic-embed-text",
+   "count": 2,
+   "dims": 3,
+   "vectors": [
+    [
+     0.5,
+     -0.25,
+     0.125
+    ],
+    [
+     0.0,
+     1.0,
+     2.0
+    ]
+   ]
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "a",
+      "b"
+     ]
+    }
+   }
+  ]
+ }
+}

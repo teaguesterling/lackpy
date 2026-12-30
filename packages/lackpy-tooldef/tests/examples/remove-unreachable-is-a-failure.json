@@ -1,0 +1,34 @@
+{
+ "name": "remove-unreachable-is-a-failure",
+ "file": "remove",
+ "tool": "remove",
+ "params": {
+  "name": "m"
+ },
+ "replies": [
+  {
+   "method": "DELETE",
+   "path": "/delete",
+   "replies": [
+    {
+     "error": "unreachable"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "unreachable"
+  },
+  "log": [
+   {
+    "method": "DELETE",
+    "path": "/delete",
+    "json": {
+     "model": "m"
+    }
+   }
+  ]
+ }
+}

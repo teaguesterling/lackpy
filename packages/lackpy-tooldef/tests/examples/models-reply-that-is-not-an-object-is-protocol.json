@@ -1,0 +1,32 @@
+{
+ "name": "models-reply-that-is-not-an-object-is-protocol",
+ "file": "models",
+ "tool": "models",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/tags",
+   "replies": [
+    {
+     "status": 200,
+     "body": [
+      "llama3.2"
+     ]
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/tags"
+   }
+  ]
+ }
+}

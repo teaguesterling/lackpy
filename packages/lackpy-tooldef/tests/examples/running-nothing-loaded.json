@@ -1,0 +1,32 @@
+{
+ "name": "running-nothing-loaded",
+ "file": "running",
+ "tool": "running",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/ps",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "models": []
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [],
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "GET",
+    "path": "/ps"
+   }
+  ]
+ }
+}
