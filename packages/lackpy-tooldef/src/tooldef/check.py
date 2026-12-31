@@ -128,6 +128,17 @@ def kill(narrow, names):
     return {k: v for k, v in narrow.items() if k.split(".")[0] not in names}
 
 
+def has_result(t):
+    """True when a Result appears anywhere inside the type t (R96: a Result is a local value, never part of a type)."""
+    while t is not None and isinstance(t, Ty):
+        if t.kind == "result":
+            return True
+        if t.kind in ("lit", "none", "name"):
+            return False
+        t = t.arg
+    return False
+
+
 def strip_opt(t):
     return t.arg if t is not None and t.kind == "opt" else t
 
@@ -161,6 +172,7 @@ class Checker:
                 self.check_param_meta(d)
             if d.kind in ("tool", "fn", "scope", "op", "adapter"):
                 self.check_settings_use(d)
+                self.check_result_use(d)
             if d.kind == "settings":
                 self.check_settings_class(d)
             if d.kind in ("service", "adapter"):
@@ -175,6 +187,8 @@ class Checker:
                 for n, ty, _v, _m in record_fields(d):
                     if is_dunder(n):
                         self.add("name", f"{d.name}.{n}: a dunder field name is not allowed", d.node)
+                    if has_result(ty):
+                        self.add("result-type", f"{d.name}.{n}: a Result is a local value, not a field type (R96)", d.node)
                     if ty is None or not safe_type(str(ty), data_names(self.defs)):
                         self.add("field-type", f"{d.name}.{n}: the field type is not a data type or a record", d.node)
                 self.check_record_hints(d)
@@ -257,6 +271,8 @@ class Checker:
             self.add("store", "a store is store(name, Type, default=..., per=service, best_effort=True): a literal name, a type, and those options", d.node)
             return
         i = store_info(d)
+        if has_result(i["ty"]):
+            self.add("result-type", f"{d.name}: a Result is a local value, not a store type (R96)", d.node)
         be = next((k.value for k in call.keywords if k.arg == "best_effort"), None)
         if be is not None:
             if not (isinstance(be, ast.Constant) and isinstance(be.value, bool)):
@@ -372,6 +388,14 @@ class Checker:
                     literal_value(f["default"])
                 except ValueError:
                     self.add("setting", f"{at}: a setting default is a literal", d.node)
+
+    def check_result_use(self, d):
+        """R96: a Result is not a parameter type or a return type, alone or inside another type. So a helper returns a value or fails."""
+        for name, ty, _df, _m in params_of(d.node):
+            if has_result(ty):
+                self.add("result-type", f"{name}: a Result is a local value, not a parameter type (R96)", d.node)
+        if has_result(parse_type(d.node.returns)[0]):
+            self.add("result-type", f"{d.name}: a Result is a local value, not a return type; return the value or fail, and let the caller use attempt (R96)", d.node)
 
     def check_settings_use(self, d):
         """A settings class is a parameter of a tool, helper or scope, with no default, and nothing else (spec 6.3.3, 6.3.7)."""
@@ -574,6 +598,8 @@ class Checker:
             t = self.ex(val, narrow) if val is not None else None
             if isinstance(s, ast.AnnAssign):
                 t, _ = parse_type(s.annotation)
+                if has_result(t):
+                    self.add("result-type", "a Result is made by attempt only; it has no annotation (R96)", s)
                 targets = [s.target]
             else:
                 targets = s.targets
@@ -746,10 +772,10 @@ class Checker:
         if base.kind == "result":
             if a in ("ok", "failed"):
                 return BOOLISH
-            if a in ("kind", "message"):
-                return STR
-            if a == "status":
-                return Ty("opt", INT)
+            if a in ("kind", "message", "status"):
+                if narrow.get(bk) != "failed" and not quiet:                       # R96: readable only in the failed state
+                    self.add("optional-access", f"{ast.unparse(e.value)}.{a} is read where failed is not known; test .failed or exit on .ok first", e)
+                return STR if a != "status" else Ty("opt", INT)
             if a == "value":
                 if narrow.get(bk) != "ok" and not quiet:
                     self.add("optional-access", f"{ast.unparse(e.value)}.value is read where ok is not known; test .ok or exit on .failed first", e)
@@ -780,6 +806,9 @@ class Checker:
             return {"strip": STR, "lower": STR, "join": STR, "startswith": BOOLISH, "endswith": BOOLISH,
                     "split": Ty("list", STR)}.get(m)
         if name is None:
+            return None
+        if name == "Result":
+            self.add("result-type", "a tool does not construct a Result; only attempt makes one (R96)", e)
             return None
         d = self.defs.get(name)
         if d is not None:

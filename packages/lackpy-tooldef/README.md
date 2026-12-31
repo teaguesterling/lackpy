@@ -159,6 +159,12 @@ only tooldef, typing and the checked siblings.
   `timeout`, `protocol`, `adapter`, `store`, `sealed`, `conflict`, `offline`, `index`, `value`); a service map or an adapter may not
   name one. `rt.js` and `rt.d.ts` are `rt.ts` compiled again (tsc 5.4.5; the same flags give the old files from the old source).
 
+- **`Result[T]` is closed (R96).** `attempt` makes a `Result`, a local value with two states: `value` in the ok state, and `kind`, `message`
+  and `status` in the failed state. The checker narrows by `r.ok` or `r.failed` in an `if`, a conditional expression and the left side
+  of `and`, and refuses a read in the other state. It also refuses `Result` as a parameter, return, record-field, list-item or store
+  type or a local annotation, and a call that constructs one. Before this change the checker enforced the read of `value` only.
+  A helper returns a value or fails; its caller uses `attempt`. No fitted tool file broke a new rule.
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
