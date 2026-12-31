@@ -44,3 +44,13 @@ def root(x: float) -> float:
 def squared(x: float) -> float:
     """x * x; a result that is not finite fails."""
     return x * x
+
+@tool
+def fplus(a: float, b: float) -> float:
+    """a + b on floats; a whole-valued float is still a float."""
+    return a + b
+
+@tool
+def fmul(a: float, b: float) -> float:
+    """a * b on floats."""
+    return a * b

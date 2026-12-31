@@ -59,3 +59,14 @@ T("floordiv-ok", () => rt.floordiv(7.5, 2));
     assert got["floordiv"] == "throws: PyValueError"
     assert got["mod"] == "throws: PyValueError"
     assert got["floordiv-ok"] == 3
+
+
+# ---- F5: the int form or the float form of an operation comes from the declared types ------------------------------------
+@pytest.mark.parametrize("tool,want", [("plus", "rt.iadd("), ("minus", "rt.iminus("), ("times", "rt.imul("), ("total", "rt.isum("),
+                                       ("fplus", "rt.fadd("), ("fmul", "rt.fmul("), ("squared", "rt.fmul(")])
+def test_f5_typescript_names_the_form_after_the_declared_types(tool, want):
+    from conftest import FIT
+    from tooldef.gen_ts import generate_ts_files
+    from tooldef.ir import build_tool_ir
+    from tooldef.source import load_file
+    assert want in generate_ts_files(build_tool_ir(load_file(FIT / "arith.py"), tool))["ts"]

@@ -182,6 +182,21 @@ export function add(a, b) {
         return fin(a + b);
     throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
 }
+// R98 F5: the typed forms. The generator picks one from the declared types of the operands, never from the value. The int form
+// takes a whole number in the safe range and gives an exact result in the range; the float form is plain float arithmetic.
+function whole(a) {
+    if (typeof a !== "number" || !Number.isInteger(a) || Math.abs(a) > 2 ** 53 - 1)
+        throw new PyValueError(`${a} is not an int in the range 2**53 - 1`);
+    return BigInt(a);
+}
+export const iadd = (a, b) => exact(whole(a) + whole(b));
+export const iminus = (a, b) => exact(whole(a) - whole(b));
+export const imul = (a, b) => exact(whole(a) * whole(b));
+export const isum = (xs) => exact(xs.reduce((s, x) => s + whole(x), 0n));
+export const fadd = (a, b) => fin(a + b);
+export const fminus = (a, b) => fin(a - b);
+export const fmul = (a, b) => fin(a * b);
+export const fsum = (xs) => fin(xs.reduce((s, x) => s + x, 0));
 export function minus(a, b) {
     return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : fin(a - b);
 }
