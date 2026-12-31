@@ -205,7 +205,9 @@ def parse_type(n):
         head = getattr(n.value, "id", "")
         if head == "Literal":
             els = n.slice.elts if isinstance(n.slice, ast.Tuple) else [n.slice]
-            return Ty("lit", tuple(e.value for e in els)), {}
+            if all(isinstance(e, ast.Constant) or (isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub)
+                                                   and isinstance(e.operand, ast.Constant)) for e in els):
+                return Ty("lit", tuple(ast.literal_eval(e) for e in els)), {}      # a call, a name or a list: the type stays an unknown name
         if head == "dict":
             return Ty("dict", parse_type(n.slice.elts[1])[0]), {}
         if head in ("list", "Stream", "Result"):
