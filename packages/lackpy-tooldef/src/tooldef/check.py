@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from lackpy.lang import validate
 
+from .toplevel import type_form
 from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, attempted, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
                      STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS, settings_fields,
@@ -604,6 +605,8 @@ class Checker:
             val = s.value
             t = self.ex(val, narrow) if val is not None else None
             if isinstance(s, ast.AnnAssign):
+                if not type_form(s.annotation):          # R104 b: the body is held to the rule of the top level (a string is no type)
+                    self.add("annotation-form", "a local annotation is a type: a name, list[T], dict[str, T], T | None, Literal[constants]; a string is not one", s)
                 t, _ = parse_type(s.annotation)
                 if has_result(t):
                     self.add("result-type", "a Result is made by attempt only; it has no annotation (R96)", s)
