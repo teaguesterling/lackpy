@@ -21,7 +21,7 @@
  "expect": {
   "fail": {
    "kind": "protocol",
-   "message": "reply.a\ufffd[31m\ufffdb: expected int, got str"
+   "message": "/table.a\ufffd[31m\ufffdb: expected int, got str"
   },
   "log": [
    {
