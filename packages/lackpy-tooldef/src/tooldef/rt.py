@@ -249,6 +249,15 @@ def part(data, filename=None, content_type=None):
     return {"data": data, "filename": filename, "content_type": content_type}
 
 
+_UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def untrusted_text(s):
+    """R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
+    bidirectional override is replaced by U+FFFD. The cut comes first; the replacement keeps the length."""
+    return _UNSAFE_CHARS.sub("\ufffd", s[:500])
+
+
 def q(v):
     return urllib.parse.quote(str(v), safe="")
 
@@ -404,7 +413,7 @@ class Ctx:
             raise ToolFail("unreachable", str(e))
         if not (200 <= status < 300):
             text = body.get(self.error_text) if self.error_text and isinstance(body, dict) else None     # R85.1
-            raise ToolFail(self.errors.get(status, "http"), text if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
+            raise ToolFail(self.errors.get(status, "http"), untrusted_text(text) if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
         if stream:
             return self._events(body, returns, done, stream)
         if returns is bytes:

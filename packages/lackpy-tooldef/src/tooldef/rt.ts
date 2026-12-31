@@ -304,6 +304,12 @@ export function entries(d: Record<string, any>): Entry[] {
   return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
 
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
+ *  bidirectional override is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+export function untrustedText(s: string): string {
+  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+}
+
 export function json_int(v: any): number | null {      // R85.6
   return typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2 ** 53 - 1 ? v : null;
 }
@@ -585,7 +591,7 @@ export class Ctx {
     let body: any = reply.body;
     if (!(reply.status >= 200 && reply.status < 300)) {
       const text = this.errorText !== null && body !== null && typeof body === "object" && !Array.isArray(body) ? body[this.errorText] : null;   // R85.1
-      throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? text : `${method} ${path}: HTTP ${reply.status}`, reply.status);
+      throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? untrustedText(text) : `${method} ${path}: HTTP ${reply.status}`, reply.status);
     }
     if (o.stream) return this.events(body, returns, o.done, o.stream);
     if (returns.k === "bytes") return body;
