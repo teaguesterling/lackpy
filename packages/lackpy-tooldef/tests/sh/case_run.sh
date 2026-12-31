@@ -38,6 +38,7 @@ if [ -f "$C/today" ]; then tooldef_today() { cat "$C/today"; }; fi
 if [ -f "$C/env.json" ]; then for k in $(jq -r 'keys[]' "$C/env.json"); do export "$k=$(jq -r --arg k "$k" '.[$k]' "$C/env.json")"; done; fi
 TOOLDEF_SETTINGS=$(cat "$C/settings.json"); export TOOLDEF_SETTINGS
 tooldef_main "$(cat "$C/params.json")" > "$C/stdout" 2> "$C/stderr"; echo $? > "$C/rc"
+unset TD_JQ_FAIL_MATCH TD_JQ_FAIL_MODE      # the failing-jq stub (test_shell_large_values.py) acts only inside the tool
 STORE=$(for f in "$SB"/*; do [ -f "$f" ] || continue; jq -c --arg n "${f##*/}" '{($n): .}' "$f"; done | jq -sc 'add // {}')
 jq -n --slurpfile out "$C/stdout" --slurpfile err "$C/stderr" --argjson log "$(jq -sc . "$LOG")" --argjson store "$STORE" \
   --argjson el "$(cat "$C/clock")" --arg stream "$([ -f "$C/stream" ] && echo 1)" '
