@@ -55,6 +55,14 @@ def _deco(d):
 def _add(defs, tree, modname, load_sibling):
     defs.trees[modname] = tree
     defs.toplevel += [(modname, line, msg) for line, msg in check_toplevel(tree)]
+
+    def put(name, d, node):
+        if name in defs.defs:
+            defs.problems.append((node.lineno, f"{name!r} is already defined in {defs.defs[name].module}.py; "
+                                  "a second top-level definition of one name is refused (R97)"))
+        else:
+            defs.defs[name] = d
+
     for st in tree.body:
         if isinstance(st, ast.ImportFrom):
             if st.module == "tooldef" or st.module == "typing":
@@ -74,22 +82,22 @@ def _add(defs, tree, modname, load_sibling):
             defs.problems.append((st.lineno, "import of a module: only 'from tooldef import' and sibling tool files are allowed"))
         elif isinstance(st, ast.ClassDef):
             is_settings = any(isinstance(b, ast.Name) and b.id == "Settings" for b in st.bases)       # R94
-            defs.defs[st.name] = Def("settings" if is_settings else "record", st.name, st, {}, modname)
+            put(st.name, Def("settings" if is_settings else "record", st.name, st, {}, modname), st)
         elif isinstance(st, ast.FunctionDef):
             kind, opts = "plain", {}
             for d in st.decorator_list:
                 n, o = _deco(d)
                 if n in ("tool", "fn", "scope", "adapter", "op"):
                     kind, opts = n, o
-            defs.defs[st.name] = Def(kind, st.name, st, opts, modname)
+            put(st.name, Def(kind, st.name, st, opts, modname), st)
         elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) \
                 and getattr(st.value.func, "id", "") == "service":
             name = st.targets[0].id
-            defs.defs[name] = Def("service", name, st, {}, modname)
+            put(name, Def("service", name, st, {}, modname), st)
         elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) \
                 and getattr(st.value.func, "id", "") == "store":
             name = st.targets[0].id
-            defs.defs[name] = Def("store", name, st, {}, modname)
+            put(name, Def("store", name, st, {}, modname), st)
 
 
 def _load(tree, modname, load_sibling):
