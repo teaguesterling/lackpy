@@ -44,3 +44,18 @@ def root(x: float) -> float:
 def squared(x: float) -> float:
     """x * x; a result that is not finite fails."""
     return x * x
+
+@tool
+def fplus(a: float, b: float) -> float:
+    """a + b on floats; a whole-valued float is still a float."""
+    return a + b
+
+@tool
+def fmul(a: float, b: float) -> float:
+    """a * b on floats."""
+    return a * b
+
+@tool
+def ignores(a: int, xs: list[int]) -> int:
+    """Uses none of its arguments; a call still checks each int against the safe range."""
+    return 1

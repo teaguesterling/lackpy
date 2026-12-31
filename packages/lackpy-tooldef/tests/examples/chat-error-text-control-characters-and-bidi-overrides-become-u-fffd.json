@@ -1,0 +1,54 @@
+{
+ "name": "chat-error-text-control-characters-and-bidi-overrides-become-u-fffd",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi",
+  "cfg": {
+   "model": "nope"
+  }
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 404,
+     "body": {
+      "error": "a\u001b[31mb\u0000c\r\nX-Evil: 1‮⁦de"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "not-found",
+   "status": 404,
+   "message": "a�[31mb�c��X-Evil: 1��d��e"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "nope",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": false
+    }
+   }
+  ],
+  "store_after": {
+   "recent-prompts": [
+    "hi"
+   ]
+  }
+ }
+}

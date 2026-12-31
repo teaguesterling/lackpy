@@ -1,0 +1,19 @@
+{
+ "name": "chat-options-a-deep-number-beyond-2-pow-53-is-value-before-any-request",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi",
+  "options": {"a": [1, {"b": [-9007199254740992]}]}
+ },
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ },
+ "settings": {},
+ "store_before": {},
+ "replies": []
+}

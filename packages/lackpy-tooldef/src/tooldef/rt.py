@@ -1,6 +1,6 @@
 """Runtime for generated tool modules. Standard library only. The generator pastes this file at the top of each module."""
 from __future__ import annotations
-import contextlib, datetime, math, re, time, types, typing, urllib.parse
+import ast, contextlib, datetime, math, re, time, types, typing, urllib.parse
 from typing import Literal
 
 Path = str
@@ -54,6 +54,35 @@ _NS = {"str": str, "int": int, "float": float, "bool": bool, "bytes": bytes, "li
        "Path": Path, "Secret": Secret, "Json": Json, "Literal": Literal, "Stream": Stream, "Result": Result}
 
 
+def _read_annotation(n, ns):
+    """An annotation node -> the type object, with no eval: names come from `ns`, and only the forms of a type are read."""
+    if isinstance(n, ast.Constant):
+        if n.value is None:
+            return None
+        raise TypeError(f"an annotation may not hold the constant {n.value!r} outside Literal[...]")
+    if isinstance(n, ast.Name):
+        if n.id.startswith("__") or n.id not in ns:
+            raise NameError(n.id)
+        return ns[n.id]
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+        return _read_annotation(n.left, ns) | _read_annotation(n.right, ns)
+    if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id in _ANN_HEADS:
+        head, sl = n.value.id, n.slice
+        els = sl.elts if isinstance(sl, ast.Tuple) else [sl]
+        if head == "Literal":
+            return Literal[tuple(ast.literal_eval(e) for e in els)]
+        if head == "Annotated":
+            return typing.Annotated[(_read_annotation(els[0], ns), *[_read_annotation(e, ns) for e in els[1:]])]
+        return ns[head][tuple(_read_annotation(e, ns) for e in els)] if len(els) > 1 else ns[head][_read_annotation(els[0], ns)]
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _ANN_CALLS and n.func.id in ns:
+        return ns[n.func.id](*[ast.literal_eval(a) for a in n.args], **{k.arg: ast.literal_eval(k.value) for k in n.keywords})
+    raise TypeError(f"not a type form: {ast.dump(n)[:60]}")
+
+
+_ANN_HEADS = {"list", "dict", "Literal", "Annotated", "Stream", "Result"}
+_ANN_CALLS = {"P", "H", "setting", "secret", "bearer"}
+
+
 class Record:
     """A record: annotated fields, optional defaults, no methods. Fields are read from the class annotations."""
     _fields_cache = None
@@ -67,8 +96,7 @@ class Record:
                 for n, a in klass.__dict__.get("__annotations__", {}).items():
                     if klass is Record:
                         continue
-                    # eval is safe here: `a` is an annotation string the generator copied from a checked tool source file
-                    tp = eval(a, ns) if isinstance(a, str) else a
+                    tp = _read_annotation(ast.parse(a, mode="eval").body, ns) if isinstance(a, str) else a
                     out.append((n, tp, klass.__dict__.get(n, _MISSING)))
             cls._fields_cache = out
         return cls._fields_cache
@@ -119,13 +147,17 @@ def to_body(v):
         return [to_body(x) for x in v]
     if isinstance(v, dict):
         return {k: to_body(x) for k, x in v.items()}
+    if type(v) is float and not math.isfinite(v):                     # R98 F8: a number that JSON cannot carry
+        raise RangeFail(f"the request holds {v}, which is not finite")
+    if type(v) in (int, float) and v == int(v) and abs(v) > 2 ** 53 - 1:
+        raise RangeFail(f"the request holds {v}, a whole number beyond 2**53 - 1")
     return v
 
 
 def decode(tp, v, where="reply"):
     """Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`."""
     def bad(why):
-        raise ToolFail("protocol", f"{where}: {why}")
+        raise ToolFail("protocol", untrusted_text(f"{where}: {why}"))
     if tp is Json or tp is object:
         return v
     origin = typing.get_origin(tp)
@@ -221,6 +253,15 @@ def part(data, filename=None, content_type=None):
     return {"data": data, "filename": filename, "content_type": content_type}
 
 
+_UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]")
+
+
+def untrusted_text(s):
+    """R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
+    bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut comes first; the replacement keeps the length."""
+    return _UNSAFE_CHARS.sub("\ufffd", s[:500])
+
+
 def q(v):
     return urllib.parse.quote(str(v), safe="")
 
@@ -232,6 +273,16 @@ def _chk(r):
     if type(r) is float and not math.isfinite(r):                    # R85.7
         raise RangeFail(f"the result {r} is not finite")
     return r
+
+
+def check_args(kw, spec):
+    """R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1 (R88).
+    `spec` is [(name, "int" | "list[int]")]. Outside the range raises RangeFail, which run() turns into kind value."""
+    for name, form in spec:
+        v = kw.get(name)
+        for x in (v if form == "list[int]" and isinstance(v, list) else [v] if form == "int" else ()):
+            if type(x) is int and abs(x) > 2 ** 53 - 1:
+                raise RangeFail(f"argument {name!r}: {x} is beyond 2**53 - 1")
 
 
 def _add(a, b):
@@ -324,14 +375,65 @@ class Bound:
                 self.note(f"{self.decl.name}: append failed ({e.kind}), the tool continues: {e.message}")
 
 
+# ---- adapters (R95) ------------------------------------------------------------------------------
+def _first_line(text):
+    lines = str(text).strip().splitlines()
+    return lines[0][:200] if lines else ""
+
+
+def adapter_fail(name, declared, e):
+    """What an adapter's failure becomes: a declared kind stays; an undeclared kind and any other exception are the kind `adapter`."""
+    if isinstance(e, ToolFail):
+        if e.kind in declared:
+            return e
+        return ToolFail("adapter", f"adapter {name} failed with the undeclared kind {e.kind!r}: {_first_line(e.message)}")
+    return ToolFail("adapter", f"adapter {name} failed: {_first_line(e)}")
+
+
+class _GuardedScope:
+    """A scope adapter. A failure before the body ends the call. A failure after a body that gave a result is kept as a flag; after a
+    body that failed it is dropped, as for a @scope (rule 9.2.4)."""
+    def __init__(self, ctx, name, declared, cm):
+        self.ctx, self.name, self.declared, self.cm = ctx, name, declared, cm
+
+    def __enter__(self):
+        try:
+            return self.cm.__enter__()
+        except Exception as e:
+            raise adapter_fail(self.name, self.declared, e) from e
+
+    def __exit__(self, et, ev, tb):
+        try:
+            return self.cm.__exit__(et, ev, tb)
+        except Exception as e:
+            if et is None:
+                f = adapter_fail(self.name, self.declared, e)
+                self.ctx.flag(f.kind, f.message)
+            return False
+
+
 # ---- context -------------------------------------------------------------------------------------
 class Ctx:
     def __init__(self, svc, adapters=None, settings=None, errors=None, timeout=10, clock=time.monotonic, sleep=time.sleep,
-                 stores=None, error_text=None):
+                 stores=None, error_text=None, adapter_spec=None):
         self.error_text = error_text
+        self.adapter_spec = adapter_spec or {}               # adapter name -> (declared error kinds, is a scope)
         self.svc, self.adapters, self.settings, self.stores = svc, adapters, settings or {}, stores
         self.errors, self.timeout, self.clock, self.sleep = errors or {}, timeout, clock, sleep
         self.flags, self.notes = [], []
+
+    def adapter(self, name, spec=None):
+        """The call of one adapter, guarded (R95, spec 8.4.4). `spec` is (declared kinds, scope?); a generated module has it in adapter_spec."""
+        declared, scope = spec if spec is not None else self.adapter_spec.get(name, ((), False))
+        fn = getattr(self.adapters, name)
+
+        def call(*a, **k):
+            try:
+                out = fn(*a, **k)
+            except Exception as e:
+                raise adapter_fail(name, declared, e) from e
+            return _GuardedScope(self, name, declared, out) if scope else out
+        return call
 
     def flag(self, kind, message):
         self.flags.append({"kind": kind, "message": message})
@@ -361,12 +463,12 @@ class Ctx:
         try:
             status, body = self.svc.request(**req)
         except TimeoutError as e:
-            raise ToolFail("timeout", str(e))
+            raise ToolFail("timeout", untrusted_text(str(e)))
         except OSError as e:
-            raise ToolFail("unreachable", str(e))
+            raise ToolFail("unreachable", untrusted_text(str(e)))
         if not (200 <= status < 300):
             text = body.get(self.error_text) if self.error_text and isinstance(body, dict) else None     # R85.1
-            raise ToolFail(self.errors.get(status, "http"), text if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
+            raise ToolFail(self.errors.get(status, "http"), untrusted_text(text) if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
         if stream:
             return self._events(body, returns, done, stream)
         if returns is bytes:

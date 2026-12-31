@@ -9,16 +9,17 @@ from lackpy.lang import validate
 
 from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, attempted, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
-                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS)
+                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS, settings_fields,
+                     data_names)
 
-# Error kinds that only the runtime makes. A tool may raise one with fail; a service map or an adapter may not use one
+# Error kinds that only the runtime makes (spec 8.5.2). A tool may raise one with fail; a service map or an adapter may not use one
 # of these names for something else. `locked` is not here: it is the service's own name.
-RESERVED_ERROR_KINDS = frozenset({"unreachable", "timeout", "protocol", "index", "value", "store", "sealed", "conflict", "offline"})
+RESERVED_ERROR_KINDS = frozenset({"http", "unreachable", "timeout", "protocol", "adapter", "store", "sealed", "conflict", "offline", "index", "value"})   # spec 8.5.2
 
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
     "style.def-length": "style cap of 12 statements; tools are longer by design",
-    "style.def-signature": "non-constant defaults: setting(...) and Literal defaults are tooldef forms",
+    "style.def-signature": "non-constant defaults: Literal defaults are a tooldef form",
     "style.def-return-mode": "a path that ends in fail() has no return; lackpy cannot see fail ends the path",
     "style.comprehension-multi-for": "a comprehension may have two for clauses",
 }
@@ -127,6 +128,17 @@ def kill(narrow, names):
     return {k: v for k, v in narrow.items() if k.split(".")[0] not in names}
 
 
+def has_result(t):
+    """True when a Result appears anywhere inside the type t (R96: a Result is a local value, never part of a type)."""
+    while t is not None and isinstance(t, Ty):
+        if t.kind == "result":
+            return True
+        if t.kind in ("lit", "none", "name"):
+            return False
+        t = t.arg
+    return False
+
+
 def strip_opt(t):
     return t.arg if t is not None and t.kind == "opt" else t
 
@@ -145,16 +157,24 @@ class Checker:
     def run(self) -> Report:
         for line, msg in self.defs.problems:
             self.diags.append(Diagnostic("import", msg, line, "module"))
+        for mod, line, msg in self.defs.toplevel:
+            self.diags.append(Diagnostic("toplevel", msg, line, mod))
+        self.check_settings_names()
         for d in self.defs.defs.values():
             self.where = d.name
             if d.name in RESERVED_NAMES:
                 self.add("name", f"{d.name!r} is a Python builtin or a name the generated module uses; choose another name", d.node)
-            if d.kind in ("store", "record") and is_dunder(d.name):
+            if d.kind in ("store", "record", "settings") and is_dunder(d.name):
                 self.add("name", f"{d.name!r}: a dunder name is not allowed", d.node)
             if d.kind == "fn" and d.name.startswith("_"):
                 self.add("name", f"{d.name!r}: a helper name does not start with an underscore (the generated module uses those)", d.node)
             if d.kind in ("tool", "fn", "scope", "op"):
                 self.check_param_meta(d)
+            if d.kind in ("tool", "fn", "scope", "op", "adapter"):
+                self.check_settings_use(d)
+                self.check_result_use(d)
+            if d.kind == "settings":
+                self.check_settings_class(d)
             if d.kind in ("service", "adapter"):
                 self.check_error_kinds(d)
             if d.kind == "op":
@@ -167,7 +187,9 @@ class Checker:
                 for n, ty, _v, _m in record_fields(d):
                     if is_dunder(n):
                         self.add("name", f"{d.name}.{n}: a dunder field name is not allowed", d.node)
-                    if ty is None or not safe_type(str(ty), set(self.defs.defs)):
+                    if has_result(ty):
+                        self.add("result-type", f"{d.name}.{n}: a Result is a local value, not a field type (R96)", d.node)
+                    if ty is None or not safe_type(str(ty), data_names(self.defs)):
                         self.add("field-type", f"{d.name}.{n}: the field type is not a data type or a record", d.node)
                 self.check_record_hints(d)
                 self.check_record_defaults(d)
@@ -184,7 +206,7 @@ class Checker:
         if len(call.args) != 2:
             self.add("op-shape", "an op call is get(base, path, ...): two positional arguments", d.node)
             return
-        if not safe_type(ast.unparse(d.node.returns) if d.node.returns is not None else "", set(self.defs.defs)):
+        if not safe_type(ast.unparse(d.node.returns) if d.node.returns is not None else "", data_names(self.defs)):
             self.add("op-type", f"the op return type {ast.unparse(d.node.returns) if d.node.returns is not None else None!r} is not a data type or a record", d.node)
         for e in [*call.args[1:], *(k.value for k in call.keywords)]:
             why = unsafe_op_expr(e, names)
@@ -207,7 +229,11 @@ class Checker:
 
     def check_default_literals(self, d):
         for name, _ty, default, _m in params_of(d.node):
-            if default is None or (isinstance(default, ast.Call) and callee(default) == "setting"):
+            if default is None:
+                continue
+            if isinstance(default, ast.Call) and callee(default) == "setting":
+                self.add("setting", f"{name}: setting(...) is withdrawn (R94); write a class X(Settings) with S(name) fields "
+                         "and take a parameter of that class", d.node)
                 continue
             try:
                 literal_value(default)
@@ -228,6 +254,9 @@ class Checker:
             kws = {k.arg: k.value for k in d.node.value.keywords}
             node = kws.get("errors")
             kinds = [v.value for v in node.values if isinstance(v, ast.Constant)] if isinstance(node, ast.Dict) else []
+            et = kws.get("error_text")
+            if et is not None and not (isinstance(et, ast.Constant) and isinstance(et.value, str)):
+                self.add("error-text", f"{d.name}: error_text is a string literal naming a field of an error reply (R98 F9)", d.node)
         else:
             errs = d.opts.get("errors")
             kinds = [k for k in errs if isinstance(k, str)] if isinstance(errs, (set, list, tuple, dict, frozenset)) else []
@@ -245,13 +274,15 @@ class Checker:
             self.add("store", "a store is store(name, Type, default=..., per=service, best_effort=True): a literal name, a type, and those options", d.node)
             return
         i = store_info(d)
+        if has_result(i["ty"]):
+            self.add("result-type", f"{d.name}: a Result is a local value, not a store type (R96)", d.node)
         be = next((k.value for k in call.keywords if k.arg == "best_effort"), None)
         if be is not None:
             if not (isinstance(be, ast.Constant) and isinstance(be.value, bool)):
                 self.add("store", "best_effort is True or False", d.node)
             elif i["ty"] is None or i["ty"].kind != "list":
                 self.add("store", f"best_effort is for a list store (it covers append only); {d.name} holds {i['ty']}", d.node)
-        if i["ty"] is None or not safe_type(str(i["ty"]), set(self.defs.defs)):
+        if i["ty"] is None or not safe_type(str(i["ty"]), data_names(self.defs)):
             self.add("store", f"the store type {ast.unparse(call.args[1])!r} is not a data type or a record", d.node)
         if i["per"] is not None and not (self.defs.get(i["per"]) and self.defs.get(i["per"]).kind == "service"):
             self.add("store", f"per={i['per']} must name a service", d.node)
@@ -318,24 +349,78 @@ class Checker:
                 if c not in known:
                     self.add("hint", f"columns names {c!r}, which is not a field of {rec.name}", d.node)
 
-    # -- settings
-    def check_settings(self, d):
-        for name, _ty, default, _m in params_of(d.node):
-            if isinstance(default, ast.Call) and callee(default) == "setting":
-                bad = len(default.args) != 2 or any(k.arg != "env" for k in default.keywords) \
-                    or not isinstance(default.args[0], ast.Constant)
-                for k in default.keywords:
-                    v = k.value.value if isinstance(k.value, ast.Constant) else None
-                    if k.arg == "env" and not (isinstance(v, str) and v[:1].isalpha() and v[:1].isupper()
-                                               and all(c.isupper() or c.isdigit() or c == "_" for c in v)):
-                        bad = True
-                if bad:
-                    self.add("setting", f"{name}: setting(name, default, env=\"UPPER_NAME\"); env is a plain name", d.node)
+    # -- settings (R94)
+    def settings_names(self):
+        return {n for n, d in self.defs.defs.items() if d.kind == "settings"}
+
+    def check_settings_names(self):
+        """Two classes may name one setting only with the same type and default: the surface holds one value for a name."""
+        seen = {}
+        for d in self.defs.of("settings"):
+            self.where = d.name
+            for f in settings_fields(d):
+                if not f["ok"] or f["default"] is None:
+                    continue
+                try:
+                    key = (str(f["ty"]), repr(literal_value(f["default"])))
+                except ValueError:
+                    continue
+                if seen.setdefault(f["name"], (d.name, key))[1] != key:
+                    self.add("setting", f"{d.name}.{f['field']}: the setting {f['name']!r} is also in {seen[f['name']][0]} "
+                             "with another type or default", d.node)
+
+    def check_settings_class(self, d):
+        """`class X(Settings)`: fields `name: Annotated[T, S("dotted.name", env="UPPER")] = literal` (spec 6.3.2)."""
+        for f in settings_fields(d):
+            at = f"{d.name}.{f['field']}"
+            if is_dunder(f["field"]):
+                self.add("name", f"{at}: a dunder field name is not allowed", d.node)
+            if not f["ok"] or not f["name"]:
+                self.add("setting", f"{at}: a settings field is `name: Annotated[T, S(\"setting.name\", env=\"UPPER_NAME\")] = literal`", d.node)
+                continue
+            env = f["env"]
+            if (f["env"] is not None or any(k.arg == "env" for k in f["node"].annotation.slice.elts[1].keywords)) and not (
+                    isinstance(env, str) and env[:1].isalpha() and env[:1].isupper() and all(c.isupper() or c.isdigit() or c == "_" for c in env)):
+                self.add("setting", f"{at}: env is a plain UPPER_NAME written as a string", d.node)
+            if f["ty"] is None or not safe_type(str(f["ty"]), set()):
+                self.add("setting", f"{at}: a setting has a data type (no record, no settings class)", d.node)
+            if f["default"] is None:
+                self.add("setting", f"{at}: a setting has a literal default", d.node)
+            else:
+                try:
+                    literal_value(f["default"])
+                except ValueError:
+                    self.add("setting", f"{at}: a setting default is a literal", d.node)
+
+    def check_result_use(self, d):
+        """R96: a Result is not a parameter type or a return type, alone or inside another type. So a helper returns a value or fails."""
+        for name, ty, _df, _m in params_of(d.node):
+            if has_result(ty):
+                self.add("result-type", f"{name}: a Result is a local value, not a parameter type (R96)", d.node)
+        if has_result(parse_type(d.node.returns)[0]):
+            self.add("result-type", f"{d.name}: a Result is a local value, not a return type; return the value or fail, and let the caller use attempt (R96)", d.node)
+
+    def check_settings_use(self, d):
+        """A settings class is a parameter of a tool, helper or scope, with no default, and nothing else (spec 6.3.3, 6.3.7)."""
+        from .ir import type_names
+        sn = self.settings_names()
+        if not sn:
+            return
+        for name, ty, default, _m in params_of(d.node):
+            if ty is not None and ty.kind == "name" and ty.arg in sn:
+                if d.kind not in ("tool", "fn", "scope"):
+                    self.add("setting", f"{name}: an {d.kind} does not take settings; a tool, helper or scope does", d.node)
+                elif default is not None:
+                    self.add("setting", f"{name}: a settings parameter has no default; the surface fills it", d.node)
+            elif ty is not None and type_names(ty) & sn:
+                self.add("setting", f"{name}: a settings class is a parameter type by itself, not part of {ty}", d.node)
+        ret = parse_type(d.node.returns)[0]
+        if ret is not None and type_names(ret) & sn:
+            self.add("setting", "a settings class is not a result type", d.node)
 
     # -- tools, helpers, scopes
     def check_function(self, d):
         fn = d.node
-        self.check_settings(d)
         self.check_default_literals(d)
         if d.kind == "tool":
             self.check_columns(d)
@@ -352,12 +437,27 @@ class Checker:
         self.env = env
         self.block(body_of(fn), {})
 
+    def is_stream_tool(self, d):
+        return d.kind == "tool" and (parse_type(d.node.returns)[0] or Ty("none")).kind == "stream"
+
     def check_yield(self, d):
-        """R76: a scope has exactly one `yield`, a bare statement of its body. Nowhere else is a yield allowed."""
-        stmts = [st for st in body_of(d.node) if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None]
+        """R76: a scope has exactly one `yield`, a bare statement of its body. R91: `yield value` as a statement of a tool whose
+        result is Stream[T] sends one item. Nowhere else is a yield allowed."""
+        body = body_of(d.node)
+        stmts = [st for st in body if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None]
         self.ok_yield = {id(st.value) for st in stmts} if d.kind == "scope" else set()
         if d.kind == "scope" and len(stmts) != 1:
             self.add("yield", f"a scope has exactly one bare yield statement, where the body of the with runs; {d.name} has {len(stmts)}", d.node)
+        if self.is_stream_tool(d):
+            sends = [n.value for st in body for n in ast.walk(st)
+                     if isinstance(n, ast.Expr) and isinstance(n.value, ast.Yield) and n.value.value is not None]
+            self.ok_yield = {id(y) for y in sends}
+            for st in body:
+                for n in ast.walk(st):
+                    if isinstance(n, ast.Return) and n.value is not None:
+                        self.add("stream-return", f"{d.name} has a Stream result: `return value` is refused, a bare `return` ends the stream (R97)", n)
+            if not sends:
+                self.add("yield", f"{d.name} has a Stream result and no `yield value` statement; a stream tool sends each item with yield (R91)", d.node)
 
     def check_free_names(self, d):
         """A name loaded in a body is a parameter, a local, a definition of the closure or a tooldef name. The generated
@@ -390,6 +490,12 @@ class Checker:
         fn.decorator_list = []
         fn.body = [ast.Pass() if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None
                    and d.kind == "scope" else st for st in fn.body]        # lackpy-lang forbids Yield; check_yield rules on it
+        if self.is_stream_tool(d):
+            class Sends(ast.NodeTransformer):                              # `yield v` is checked as the expression v, which lackpy-lang knows
+                def visit_Expr(self, n):
+                    self.generic_visit(n)
+                    return ast.copy_location(ast.Expr(n.value.value), n) if isinstance(n.value, ast.Yield) and n.value.value is not None else n
+            fn = ast.fix_missing_locations(Sends().visit(fn))
         fn.returns = None
         for a in fn.args.args:
             a.annotation = None
@@ -412,6 +518,9 @@ class Checker:
         a = n.args[0] if n.args else None
         d = self.defs.get(a.id) if isinstance(a, ast.Name) else None
         if d is not None and d.kind in ("op", "fn", "tool", "adapter") and not any(k.arg is None for k in n.keywords):
+            if (parse_type(d.node.returns)[0] or Ty("none")).kind == "stream":      # R95, spec 8.3.7
+                self.add("attempt-stream", f"attempt on {a.id}, whose result is Stream[T]: the body of a stream runs when it is read, "
+                         "so attempt would catch nothing; a failure arrives at the for that reads it", n)
             return
         if isinstance(a, ast.Call) and not n.args[1:] and not n.keywords:
             args = [ast.unparse(x) for x in a.args] + [f"{k.arg}={ast.unparse(k.value)}" for k in a.keywords]
@@ -443,7 +552,7 @@ class Checker:
                 self.add("refused", "star arguments are refused", n)
         elif isinstance(n, (ast.Yield, ast.YieldFrom)):
             if id(n) not in self.ok_yield:
-                self.add("yield", "yield is allowed only as a bare statement of the body of a @scope (R76)", n)
+                self.add("yield", "yield is allowed only as `yield value` in the body of a tool whose result is Stream[T] (R91), and as one bare yield statement in a @scope (R76); yield from is refused", n)
         elif isinstance(n, ast.AugAssign):
             self.add("not-allowed", "augmented assignment is not in the allowed statements", n)
         elif isinstance(n, ast.stmt) and not isinstance(n, ALLOWED_STMT) and type(n) not in REFUSED_NODES:
@@ -496,6 +605,8 @@ class Checker:
             t = self.ex(val, narrow) if val is not None else None
             if isinstance(s, ast.AnnAssign):
                 t, _ = parse_type(s.annotation)
+                if has_result(t):
+                    self.add("result-type", "a Result is made by attempt only; it has no annotation (R96)", s)
                 targets = [s.target]
             else:
                 targets = s.targets
@@ -618,8 +729,11 @@ class Checker:
         if isinstance(e, ast.BinOp):
             l = self.ex(e.left, narrow)
             r = self.ex(e.right, narrow)
+            self.arith_operands(e, l, r, narrow)
             if isinstance(e.op, ast.Div):
                 return FLOAT
+            if isinstance(e.op, (ast.FloorDiv, ast.Mod)) and FLOAT in (l, r):
+                self.add("float", "// and % take int operands only (7.2.10, R98): a float result differs between the targets", e)
             if l is not None and l.kind == "list":
                 return l
             return l if l is not None else r
@@ -661,6 +775,24 @@ class Checker:
                 self.ex(c, narrow)
         return None
 
+    def declared_numeric(self, x, t, narrow):
+        """R102 D1: True when the operand x is known as int or float by its declared type. A narrowing test does not count: the
+        TypeScript target types a name by its declaration only, so a narrowed `int | None` would still pick its form by value."""
+        if isinstance(x, (ast.Name, ast.Attribute)) and narrow.get(key_of(x)) == "some":
+            t = self.ex_raw(x, narrow, quiet=True)
+        return t in (INT, FLOAT)
+
+    def arith_operands(self, e, l, r, narrow):
+        if not isinstance(e.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)):
+            return
+        if isinstance(e.op, ast.Add) and l is not None and l == r and (l == STR or l.kind == "list"):
+            return                                          # concatenation, not arithmetic
+        for x, t in ((e.left, l), (e.right, r)):
+            if not self.declared_numeric(x, t, narrow):
+                self.add("arith-type", f"{type(e.op).__name__} on {ast.unparse(x)}, whose declared type is {t if t is not None else 'unknown'}, "
+                         "not int or float: the TypeScript target picks the int or float form from declared types (R102 D1)", e)
+                return
+
     def attr_type(self, base, e, bk, narrow, quiet):
         a = e.attr
         if base is None:
@@ -668,10 +800,10 @@ class Checker:
         if base.kind == "result":
             if a in ("ok", "failed"):
                 return BOOLISH
-            if a in ("kind", "message"):
-                return STR
-            if a == "status":
-                return Ty("opt", INT)
+            if a in ("kind", "message", "status"):
+                if narrow.get(bk) != "failed" and not quiet:                       # R96: readable only in the failed state
+                    self.add("optional-access", f"{ast.unparse(e.value)}.{a} is read where failed is not known; test .failed or exit on .ok first", e)
+                return STR if a != "status" else Ty("opt", INT)
             if a == "value":
                 if narrow.get(bk) != "ok" and not quiet:
                     self.add("optional-access", f"{ast.unparse(e.value)}.value is read where ok is not known; test .ok or exit on .failed first", e)
@@ -682,7 +814,7 @@ class Checker:
             return STR if a == "key" else base.arg
         if base.kind == "name":
             d = self.defs.get(base.arg)
-            if d is not None and d.kind == "record":
+            if d is not None and d.kind in ("record", "settings"):
                 for n, ty, _v, _m in record_fields(d):
                     if n == a:
                         return ty
@@ -692,7 +824,9 @@ class Checker:
         name = callee(e)
         argt = [self.ex(a, narrow) for a in e.args]
         for k in e.keywords:
-            self.ex(k.value, narrow)
+            t = self.ex(k.value, narrow)
+            if name == "fail" and k.arg == "status" and t is not None and t not in (INT, Ty("none"), Ty("opt", INT)):
+                self.add("fail-status", f"fail(status=) takes an int or None, not {t} (R98 F9)", k.value)
         sc = store_call(self.defs, e)
         if sc:
             return self.store_op(sc, e, argt)
@@ -703,10 +837,16 @@ class Checker:
                     "split": Ty("list", STR)}.get(m)
         if name is None:
             return None
+        if name == "Result":
+            self.add("result-type", "a tool does not construct a Result; only attempt makes one (R96)", e)
+            return None
         d = self.defs.get(name)
         if d is not None:
             if d.kind == "record":
                 return Ty("name", name)
+            if d.kind == "settings":
+                self.add("setting", f"{name} is a settings class: the surface builds it, a tool takes it as a parameter", e)
+                return None
             if d.kind in ("op", "fn", "tool", "adapter"):
                 return parse_type(d.node.returns)[0]
             return None
@@ -720,6 +860,9 @@ class Checker:
             return Ty("result", it)
         if name == "sum":
             a = argt[0] if argt else None
+            if not (a is not None and a.kind == "list" and a.arg in (INT, FLOAT)) and self.defs.get("sum") is None:
+                self.add("arith-type", f"sum of {ast.unparse(e.args[0]) if e.args else 'nothing'}, whose declared type is "
+                         f"{a if a is not None else 'unknown'}, not list[int] or list[float] (R102 D1)", e)
             return a.arg if a is not None and a.kind == "list" and a.arg == FLOAT else INT
         if name == "sqrt":
             return FLOAT

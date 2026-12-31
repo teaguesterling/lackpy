@@ -10,7 +10,7 @@ from tooldef.gen import generate
 
 HEAD = '''
 from typing import Annotated
-from tooldef import tool, Record, H, setting, fail
+from tooldef import tool, Record, H, Settings, S, fail
 class Row(Record):
     name: Annotated[str, H(label="Name")]
     size: Annotated[int, H(label="Size", unit="bytes")]
@@ -65,13 +65,13 @@ def test_hints_do_not_change_the_generated_python():
 
 # ----
 def test_env_hint_reaches_ir_and_describe():
-    p = next(p for p in rec("load")["params"] if p["name"] == "wait")
-    assert p["setting"] == "load.timeout" and p["env"] == "LOAD_TIMEOUT" and p["default"] == 180
-    assert "env" not in next(p for p in rec("say")["params"] if p["name"] == "voice")
+    f = next(f for f in rec("load")["settings"]["LoadSettings"] if f["field"] == "wait")
+    assert f["name"] == "load.timeout" and f["env"] == "LOAD_TIMEOUT" and f["default"] == 180
+    assert next(f for f in rec("say")["settings"]["TtsSettings"] if f["field"] == "voice")["env"] is None
 
 
 def test_env_hint_must_be_a_plain_name_and_goes_with_a_setting():
-    ok = '@tool\ndef t(n: int = setting("a.b", 1, env="A_B")) -> int:\n    return n\n'
+    ok = 'class C(Settings):\n    n: Annotated[int, S("a.b", env="A_B")] = 1\n@tool\ndef t(c: C) -> int:\n    return c.n\n'
     assert "setting" not in src_check(ok)
     assert "setting" in src_check(ok.replace('"A_B"', '"a b"'))
     assert "setting" in src_check(ok.replace('"A_B"', "3"))

@@ -4,7 +4,9 @@
  "tool": "load",
  "params": {
   "model": "new",
-  "wait": 9
+  "cfg": {
+   "wait": 9
+  }
  },
  "clock": "fake",
  "replies": [

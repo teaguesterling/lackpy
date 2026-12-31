@@ -1,0 +1,15 @@
+{
+ "name": "arith-float-sum-of-2-pow-52-is-a-float-not-an-int",
+ "file": "arith",
+ "tool": "fplus",
+ "params": {
+  "a": 4503599627370496.0,
+  "b": 4503599627370496.0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "json": 9007199254740992.0
+ }
+}

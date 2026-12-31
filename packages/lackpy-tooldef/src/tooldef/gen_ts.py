@@ -11,7 +11,7 @@ Every function the module defines is async, and every call to one is awaited, so
 import ast, json, keyword, pathlib, re
 
 from .ir import dict_to_node
-from .source import literal_value, unsafe_op_expr, safe_type, TOOLDEF_NAMES
+from .source import int_arg_form, literal_value, unsafe_op_expr, safe_type, TOOLDEF_NAMES
 
 RT_TS = pathlib.Path(__file__).with_name("rt.ts")
 RT_JS = RT_TS.with_suffix(".js")          # rt.ts compiled once: the runtime of the no-build form
@@ -134,6 +134,96 @@ class Emit:
     def __init__(self, kinds, defs, tool, streaming=False):
         self.kinds, self.defs, self.tool, self.streaming = kinds, defs, tool, streaming
         self.n = 0
+        self.env = {}                   # name -> type text, for the def being written (see begin)
+
+    # -- types (R98 F5): the int form or the float form of an operation comes from the declared types, never from the value
+    def begin(self, params, body):
+        """Type each name of a def: a parameter has its declared type; a local has the type of each value it is bound to, and
+        a name bound to two types, or to a value of unknown type, has none (None). The pass repeats until it settles."""
+        base = {p["name"]: (p.get("type") or "").replace(" ", "") or None for p in params}
+        self.env = dict(base)
+        for _ in range(4):
+            new, seen = {}, set()
+
+            def bind(name, t):
+                if name in new and new[name] != t:
+                    new[name] = None
+                elif name not in new:
+                    new[name] = t
+                seen.add(name)
+
+            for name, t in base.items():
+                bind(name, t)
+            for st in body:
+                for n in ast.walk(st):
+                    if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                        bind(n.targets[0].id, self.ty(n.value))
+                    elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.value is not None:
+                        bind(n.target.id, self.ty(n.value))
+                    elif isinstance(n, (ast.For, ast.comprehension)):
+                        it = self.ty(n.iter)
+                        el = it[5:-1] if it and it.startswith("list[") else "int" if isinstance(n.iter, ast.Call) \
+                            and getattr(n.iter.func, "id", "") == "range" else None
+                        if isinstance(n.target, ast.Name):
+                            bind(n.target.id, el)
+            for st in body:
+                for n in ast.walk(st):
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id not in seen:
+                        bind(n.id, None)
+            if new == self.env:
+                break
+            self.env = new
+
+    def ty(self, e):
+        """The declared type of an expression as text ("int", "float", "list[int]", a record name), or None when it is not known."""
+        num = {"int", "float"}
+        if isinstance(e, ast.Constant):
+            return {bool: "bool", int: "int", float: "float", str: "str"}.get(type(e.value))
+        if isinstance(e, ast.Name):
+            return self.env.get(e.id)
+        if isinstance(e, ast.UnaryOp):
+            t = self.ty(e.operand)
+            return t if t in num and isinstance(e.op, (ast.USub, ast.UAdd)) else None
+        if isinstance(e, ast.BinOp):
+            a, b = self.ty(e.left), self.ty(e.right)
+            if a in num and b in num:
+                return "float" if isinstance(e.op, ast.Div) or "float" in (a, b) else "int"
+            return a if a == b and isinstance(e.op, ast.Add) and a is not None and (a == "str" or a.startswith("list[")) else None
+        if isinstance(e, ast.IfExp):
+            a, b = self.ty(e.body), self.ty(e.orelse)
+            return a if a == b else "float" if {a, b} == num else None
+        if isinstance(e, ast.Subscript):
+            t = self.ty(e.value)
+            return t[5:-1] if t and t.startswith("list[") and not isinstance(e.slice, ast.Slice) else None
+        if isinstance(e, ast.Attribute):
+            t = self.ty(e.value)
+            d = self.defs.get(t) if t else None
+            return next((f["type"].replace(" ", "") for f in d.get("fields", ()) if f["name"] == e.attr), None) if d else None
+        if isinstance(e, ast.ListComp):
+            t = self.ty(e.elt)
+            return f"list[{t}]" if t else None
+        if isinstance(e, ast.List):
+            ts = {self.ty(x) for x in e.elts}
+            return f"list[{ts.pop()}]" if len(ts) == 1 and None not in ts else None
+        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name):
+            f = e.func.id
+            kind = self.kinds.get(f)
+            if kind in ("op", "fn", "adapter", "tool"):
+                d = self.tool if kind == "tool" and f == self.tool.get("name") else self.defs.get(f)
+                return (d.get("returns") or "").replace(" ", "") or None if d else None
+            if kind is None and f in ("len", "int"):
+                return "int"
+            if kind is None and f in ("float", "sqrt"):
+                return "float"
+            if kind is None and f == "sum" and e.args:
+                t = self.ty(e.args[0])
+                return t[5:-1] if t in ("list[int]", "list[float]") else None
+            if kind is None and f in ("min", "max", "abs") and e.args:
+                ts = [self.ty(a) for a in e.args]
+                if len(ts) == 1 and ts[0] and ts[0].startswith("list[") and f != "abs":
+                    ts = [ts[0][5:-1]]
+                return ts[0] if len(set(ts)) == 1 and ts[0] in num else "float" if set(ts) == num else None
+        return None
 
     def uid(self, p):
         self.n += 1
@@ -226,10 +316,14 @@ class Emit:
     def ex_BinOp(self, e):
         a, b = self.ex(e.left), self.ex(e.right)
         f = {ast.Add: "add", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod", ast.Div: "div"}.get(type(e.op))
+        if isinstance(e.op, ast.Sub):
+            f = "minus"
+        if f in ("add", "minus", "mul"):                  # R98 F5: the form follows the declared types, not the value
+            ta, tb = self.ty(e.left), self.ty(e.right)
+            if ta in ("int", "float") and tb in ("int", "float"):
+                f = ("i" if ta == tb == "int" else "f") + f
         if f:
             return f"rt.{f}({a}, {b})"
-        if isinstance(e.op, ast.Sub):
-            return f"rt.minus({a}, {b})"
         raise Unsupported(f"operator {type(e.op).__name__}")
 
     def ex_IfExp(self, e):
@@ -312,7 +406,7 @@ class Emit:
         if kind == "scope":
             raise Unsupported("a scope is used in a with statement only")
         if kind == "adapter":
-            return f"(await ctx.adapters.{name}({', '.join(self.ex(a) for a in e.args)}))"
+            return f"(await ctx.adapter({_js(name)})({', '.join(self.ex(a) for a in e.args)}))"
         if name == "attempt":
             call = ast.Call(func=e.args[0], args=e.args[1:], keywords=e.keywords)          # R75: attempt(f, a) is the call f(a)
             return f"(await rt.attempt(async () => {self.ex(call)}))"
@@ -328,6 +422,8 @@ class Emit:
                 args = self.args(e, params)
             if name == "part":
                 args = [a if a != "undefined" else "null" for a in args]
+            if name == "sum" and e.args and self.ty(e.args[0]) in ("list[int]", "list[float]"):
+                rtname = "isum" if self.ty(e.args[0]) == "list[int]" else "fsum"        # R98 F5
             return f"rt.{rtname}({', '.join(args)})"
         raise Unsupported(f"call of {name!r}")
 
@@ -406,7 +502,7 @@ class Emit:
             d = self.defs[name]
             enter = f"await {name}(ctx{''.join(', ' + a for a in self.args(call, [p['name'] for p in d['params']]))})"
         elif kind == "adapter":
-            enter = f"await ctx.adapters.{name}({', '.join(self.ex(a) for a in call.args)})"
+            enter = f"await ctx.adapter({_js(name)})({', '.join(self.ex(a) for a in call.args)})"
         else:
             raise Unsupported("with: not a scope or a scope adapter")
         inner = self.stmt(ast.With(items=rest, body=s.body), ind + "  ") if rest else self.block(s.body, ind + "  ")
@@ -415,7 +511,7 @@ class Emit:
 
     def st_Return(self, s, ind):
         if self.streaming:
-            return f"{ind}return _out;"
+            return f"{ind}return;"            # a stream tool's body is a generator: `return` ends it (R91)
         return f"{ind}return {self.ex(s.value) if s.value is not None else 'null'};"
 
     def st_Break(self, s, ind):
@@ -436,8 +532,8 @@ class Emit:
                 return f"{ind}throw new rt.ToolFail({', '.join(a)});"
             if n in ("flag", "note"):
                 return f"{ind}ctx.{n}({', '.join(self.ex(a) for a in v.args)});"
-            if n == "emit":
-                return f"{ind}_out.push({self.ex(v.args[0])});"
+        if isinstance(v, ast.Yield):                    # R91: `yield value` of a stream tool
+            return f"{ind}yield {self.ex(v.value)};"
         if isinstance(v, ast.Constant):
             return ind + ";"
         return f"{ind}{self.ex(v)};"
@@ -455,9 +551,6 @@ def _fn_params(d):
         n, dflt = p["name"], d["defaults"].get(p["name"])
         if dflt is None:
             parts.append(f"{n}⟦: any⟧")
-        elif "setting" in p:
-            parts.append(f"{n}⟦: any⟧ = _UNSET")
-            pro.append(f"  if ({n} === _UNSET) {n} = ctx.setting({_js(p['setting'])}, {_js(p['default'])});")
         else:
             parts.append(f"{n}⟦: any⟧ = {_js(literal_value(dict_to_node(dflt)))}")
     return ", ".join(parts), pro
@@ -522,6 +615,7 @@ def gen_op(d, em, known):
 
 def gen_fn(d, em):
     body = _stmts(d["body"])
+    em.begin(d["params"], body)
     head, pro = _fn_params(d)
     hoist = _hoist(em, body, {p["name"] for p in d["params"]})
     return "\n".join([f"async function {d['name']}({head})⟦: Promise<any>⟧ {{"] + pro + hoist + [em.block(body, "  "), "  return null;", "}"])
@@ -531,6 +625,7 @@ def gen_scope(d, em):
     body = _stmts(d["body"])
     i = next(k for k, s in enumerate(body) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield))     # R76
     pre, post = body[:i], body[i + 1:]
+    em.begin(d["params"], body)
     head, pro = _fn_params(d)
     hoist = _hoist(em, body, {p["name"] for p in d["params"]})
     return "\n".join([f"async function {d['name']}({head})⟦: Promise<rt.Release>⟧ {{"] + pro + hoist
@@ -565,7 +660,7 @@ def _generate(t):
         raise ValueError(f"{t.get('name')}: generate_ts() needs a tool whose check passed; check said {t.get('check')!r}")
     defs = t["defs"]
     _check_names(t, defs)
-    known = {n for n, d in defs.items() if d["kind"] == "record"}
+    known = {n for n, d in defs.items() if d["kind"] in ("record", "settings")}
     kinds = {n: d["kind"] for n, d in defs.items()}
     kinds[t["name"]] = "tool"
     name = t["name"]
@@ -581,8 +676,9 @@ def _generate(t):
     parts = [f"// Generated by tooldef (TypeScript target) from the tool {name!r}. Do not edit.\n"
              'import * as rt from "./rt.js";\n\nexport const ToolFail = rt.ToolFail;\n⟦export type ToolFail = rt.ToolFail;⟧\n'
              f"const _UNSET⟦: any⟧ = Symbol(\"unset\");\nconst _ERRORS⟦: Record<number, string>⟧ = {{{', '.join(f'{k}: {_js(v)}' for k, v in errors.items())}}};\n"
-             f"const _TIMEOUT = {timeout};\nconst _ERROR_TEXT⟦: string | null⟧ = {_js(error_text) if error_text is not None else 'null'};"]
-    for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
+             f"const _TIMEOUT = {timeout};\nconst _ERROR_TEXT⟦: string | null⟧ = {_js(error_text) if error_text is not None else 'null'};\n"
+             f"const _ADAPTERS⟦: rt.AdapterSpec⟧ = {_js({n: [sorted(d['opts'].get('errors') or []), bool(d['opts'].get('scope'))] for n, d in defs.items() if d['kind'] == 'adapter'})};"]
+    for d in sorted((d for d in defs.values() if d["kind"] in ("record", "settings")), key=lambda d: d["order"]):
         code, decl = gen_record(d, known)
         parts.append(code)
         dts.append(decl)
@@ -603,7 +699,10 @@ def _generate(t):
     pfields = []
     for p in t["params"]:
         ty = _ty(p["type"], known)[0] if p.get("type") else "any"
-        pfields.append(f"  {p['name']}{'' if p['required'] and 'setting' not in p else '?'}: {ty};")
+        if "settings" in p:                                  # R94: a value for the class may be given; the surface fills it otherwise
+            pfields.append(f"  {p['name']}?: {ty}Init;")
+        else:
+            pfields.append(f"  {p['name']}{'' if p['required'] else '?'}: {ty};")
     iface = "export interface Params {\n" + "\n".join(pfields) + "\n}"
     parts.append(f"⟦{iface}⟧")
     dts.append(iface)
@@ -612,15 +711,30 @@ def _generate(t):
                      "  throw new rt.ToolFail(\"native\", \"header-only tool: the body is hand-written per target\");\n}")
     else:
         body = _stmts(t["body"])
-        stream = any(isinstance(x, ast.Call) and getattr(x.func, "id", "") == "emit" for s in body for x in ast.walk(s))
+        stream = bool(t["stream"])
         em.streaming = stream
+        em.begin(t["params"], body)
         head = ", ".join(["ctx⟦: rt.Ctx⟧"] + [f"{p['name']}⟦: any⟧" for p in t["params"]])
         hoist = _hoist(em, body, {p["name"] for p in t["params"]})
-        lines = [f"async function {name}({head})⟦: Promise<any>⟧ {{"] + (["  const _out⟦: any[]⟧ = [];"] if stream else []) + hoist
-        lines += [em.block(body, "  "), "  return _out;" if stream else "  return null;", "}"]
+        if stream:                                      # R91: an async generator; the body runs as `run` reads the stream (spec 10.3)
+            lines = [f"async function* {name}({head})⟦: AsyncGenerator<any, void, undefined>⟧ {{"] + hoist
+            lines += [em.block(body, "  "), "}"]
+        else:
+            lines = [f"async function {name}({head})⟦: Promise<any>⟧ {{"] + hoist
+            lines += [em.block(body, "  "), "  return null;", "}"]
         parts.append("\n".join(lines))
-    spec = [[p["name"], p["required"], p["default"], p.get("setting")] for p in t["params"]]
-    parts.append(f'''const _PARAMS⟦: [string, boolean, unknown, string | null][]⟧ = {_js(spec)};
+    if t["stream"] and not t["native"]:                 # the stream is read here, so a failure in the body arrives here
+        call_tool = (f"(async () => {{ const _items⟦: any[]⟧ = []; for await (const _x of (({name})⟦ as (...a: any[]) => AsyncGenerator<any>⟧)"
+                     f"(ctx, ...kw)) _items.push(_x); return _items; }})()")
+    else:
+        call_tool = f"(({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw)"
+    spec = [[p["name"], p["required"], p["default"]] for p in t["params"]]
+    int_args = [[i, int_arg_form(p.get("type"))] for i, p in enumerate(t["params"]) if int_arg_form(p.get("type"))]
+    sets = ", ".join(f"{p['name']}: [{p['settings']}, {_js([[f['name'], f['setting'], literal_value(dict_to_node(f['default']))] for f in defs[p['settings']]['fields']])}]"
+                     for p in t["params"] if "settings" in p)
+    parts.append(f'''const _PARAMS⟦: [string, boolean, unknown][]⟧ = {_js(spec)};
+const _SETTINGS⟦: Record<string, [(kw: any) => any, [string, string, unknown][]]>⟧ = {{{sets}}};
+const _INT_ARGS⟦: [number, string][]⟧ = {_js(int_args)};
 export const TOOL = {_js(name)};
 
 ⟦export interface RunOpts extends rt.RunOptions {{
@@ -628,21 +742,24 @@ export const TOOL = {_js(name)};
 }}⟧
 
 export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, opts⟦: RunOpts⟧)⟦: Promise<rt.Outcome<{ret_t}>>⟧ {{
-  const ctx = new rt.Ctx(svc, adapters, opts, _ERRORS, _TIMEOUT, _ERROR_TEXT);
+  const ctx = new rt.Ctx(svc, adapters, opts, _ERRORS, _TIMEOUT, _ERROR_TEXT, _ADAPTERS);
   const given⟦: Record<string, any>⟧ = {{ ...opts.params }};
   const kw⟦: any[]⟧ = [];
-  for (const [pname, required, dflt, setting] of _PARAMS) {{
+  for (const [pname, required, dflt] of _PARAMS) {{
     if (Object.prototype.hasOwnProperty.call(given, pname)) {{
-      kw.push(given[pname]);
+      kw.push(Object.prototype.hasOwnProperty.call(_SETTINGS, pname) ? _SETTINGS[pname][0](given[pname]) : given[pname]);
       delete given[pname];
-    }} else if (setting) kw.push(ctx.setting(setting, dflt));
-    else if (required) throw new TypeError(`missing argument ${{pname}}`);
+    }} else if (Object.prototype.hasOwnProperty.call(_SETTINGS, pname)) {{
+      const [mk, fields] = _SETTINGS[pname];
+      kw.push(mk(Object.fromEntries(fields.map(([f, n, d]) => [f, ctx.setting(n, d)]))));
+    }} else if (required) throw new TypeError(`missing argument ${{pname}}`);
     else kw.push(dflt);
   }}
   if (Object.keys(given).length) throw new TypeError(`unknown arguments ${{Object.keys(given).sort().join(", ")}}`);
   let out⟦: any⟧;
   try {{
-    out = await (({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw);
+    rt.checkArgs(kw, _INT_ARGS);
+    out = await {call_tool};
   }} catch (e) {{
     if (e instanceof rt.PyIndexError) throw new rt.ToolFail("index", e.message);
     if (e instanceof rt.PyValueError) throw new rt.ToolFail("value", e.message);

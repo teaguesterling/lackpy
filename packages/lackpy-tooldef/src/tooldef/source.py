@@ -1,11 +1,13 @@
 """Stage a, part 1: read tool source files into definitions (no import, no execution)."""
-import ast, pathlib
+import ast, pathlib, sys
 from dataclasses import dataclass, field
+
+from .toplevel import check_toplevel
 
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
                  "iso_date", "enumerate", "entries", "coalesce", "json_int", "sqrt"}
-STMT_FUNCS = {"fail", "flag", "note", "emit"}          # statement-level forms
-SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
+STMT_FUNCS = {"fail", "flag", "note"}          # statement-level forms
+SPECIAL = {"attempt", "every", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
 # keys of Annotated[T, P(...)] on a parameter. "name" is checked as an identifier; setting, default, required are not hints.
 PARAM_META = frozenset({"help", "pattern", "min", "max", "label", "unit", "name"})
@@ -25,6 +27,9 @@ class Def:
 class Defs:
     defs: dict = field(default_factory=dict)       # name -> Def, in source order
     problems: list = field(default_factory=list)   # (line, message) found while loading
+    toplevel: list = field(default_factory=list)   # (module, line, message): a top-level form not on the closed list (R90)
+    trees: dict = field(default_factory=dict)      # module name -> the parsed tree that the check saw; the direct run runs these
+    bound: dict = field(default_factory=dict)      # name -> (module, how): each top-level binding, a definition, an import or an assignment (R99)
 
     def of(self, kind):
         return [d for d in self.defs.values() if d.kind == kind]
@@ -48,36 +53,88 @@ def _deco(d):
     return name, opts
 
 
+TYPING_NAMES = {"Annotated", "Literal"}     # R99: the names of `typing` that the spec and the fitted tool files use
+
+
+def _tooldef_exports():
+    from . import lang
+    return set(lang.__all__)                # R99: the names that a tool file may take from tooldef
+
+
 def _add(defs, tree, modname, load_sibling):
+    defs.trees[modname] = tree
+    defs.toplevel += [(modname, line, msg) for line, msg in check_toplevel(tree)]
+
+    def claim(name, node, how, origin=None):
+        """R99: a definition, an import and an assignment each bind a top-level name; a second binding is refused. The same name
+        imported again from one module is one binding, and a name taken from a sibling is the sibling's own binding."""
+        old = defs.bound.get(name)
+        if old is None:
+            defs.bound[name] = (modname if origin is None else origin, how)
+            return True
+        if how == "import" and (old[1] == "import" and old[0] == origin or old[0] == origin):
+            return True
+        if old[1] == "def" and how == "def":
+            defs.problems.append((node.lineno, f"{name!r} is already defined in {old[0]}.py; "
+                                  "a second top-level definition of one name is refused (R97)"))
+        else:
+            defs.problems.append((node.lineno, f"{name!r} is already bound in {old[0]}.py ({old[1]}) and is bound again here ({how}); "
+                                  "a top-level name is bound once (R99)"))
+        return False
+
+    def put(name, d, node):
+        if claim(name, node, "def"):
+            defs.defs[name] = d
+
     for st in tree.body:
         if isinstance(st, ast.ImportFrom):
             if st.module == "tooldef" or st.module == "typing":
+                ok = _tooldef_exports() if st.module == "tooldef" else TYPING_NAMES
+                for a in st.names:
+                    if a.name not in ok:
+                        defs.problems.append((st.lineno, f"from {st.module} import {a.name}: a tool file takes only the names that the "
+                                              f"spec names from {st.module} (R99)"))
+                    else:
+                        claim(a.asname or a.name, st, "import", origin=st.module)
+                continue
+            if st.level or not st.module:
+                continue                                   # check_toplevel reports a relative import
+            if st.module in sys.stdlib_module_names or st.module in sys.builtin_module_names:
+                defs.problems.append((st.lineno, f"import of {st.module!r}: a sibling file may not take the name of a standard module"))
                 continue
             sib = load_sibling(st.module)
             if sib is None:
                 defs.problems.append((st.lineno, f"import of {st.module!r}: only tooldef and sibling tool files are allowed"))
-            elif st.module not in defs._seen:
-                defs._seen.add(st.module)
-                _add(defs, sib, st.module, load_sibling)
+            else:
+                if st.module not in defs._seen:
+                    defs._seen.add(st.module)
+                    _add(defs, sib, st.module, load_sibling)
+                for a in st.names:
+                    if a.name in defs.bound:                # the sibling's binding, taken whole: not a second binding
+                        defs.bound.setdefault(a.name, (st.module, "import"))
         elif isinstance(st, ast.Import):
             defs.problems.append((st.lineno, "import of a module: only 'from tooldef import' and sibling tool files are allowed"))
         elif isinstance(st, ast.ClassDef):
-            defs.defs[st.name] = Def("record", st.name, st, {}, modname)
+            is_settings = any(isinstance(b, ast.Name) and b.id == "Settings" for b in st.bases)       # R94
+            put(st.name, Def("settings" if is_settings else "record", st.name, st, {}, modname), st)
         elif isinstance(st, ast.FunctionDef):
             kind, opts = "plain", {}
             for d in st.decorator_list:
                 n, o = _deco(d)
                 if n in ("tool", "fn", "scope", "adapter", "op"):
                     kind, opts = n, o
-            defs.defs[st.name] = Def(kind, st.name, st, opts, modname)
+            put(st.name, Def(kind, st.name, st, opts, modname), st)
         elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) \
                 and getattr(st.value.func, "id", "") == "service":
             name = st.targets[0].id
-            defs.defs[name] = Def("service", name, st, {}, modname)
+            put(name, Def("service", name, st, {}, modname), st)
+        elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) and len(st.targets) == 1 \
+                and isinstance(st.targets[0], ast.Name) and getattr(st.value.func, "id", "") in ("secret", "bearer"):
+            claim(st.targets[0].id, st, "assign")
         elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) \
                 and getattr(st.value.func, "id", "") == "store":
             name = st.targets[0].id
-            defs.defs[name] = Def("store", name, st, {}, modname)
+            put(name, Def("store", name, st, {}, modname), st)
 
 
 def _load(tree, modname, load_sibling):
@@ -148,12 +205,23 @@ def parse_type(n):
         head = getattr(n.value, "id", "")
         if head == "Literal":
             els = n.slice.elts if isinstance(n.slice, ast.Tuple) else [n.slice]
-            return Ty("lit", tuple(e.value for e in els)), {}
+            if all(isinstance(e, ast.Constant) or (isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub)
+                                                   and isinstance(e.operand, ast.Constant)) for e in els):
+                return Ty("lit", tuple(ast.literal_eval(e) for e in els)), {}      # a call, a name or a list: the type stays an unknown name
         if head == "dict":
             return Ty("dict", parse_type(n.slice.elts[1])[0]), {}
         if head in ("list", "Stream", "Result"):
             return Ty(head.lower(), parse_type(n.slice)[0]), {}
     return Ty("name", ast.unparse(n)), {}
+
+
+def int_arg_form(text):
+    """The declared type of a tool parameter as text -> "int" or "list[int]" (an `| None` is allowed), else None. R98 F4: those
+    arguments are checked against the safe range at the call."""
+    t = (text or "").replace(" ", "")
+    for tail in ("|None",):
+        t = t[:-len(tail)] if t.endswith(tail) else t
+    return t if t in ("int", "list[int]") else None
 
 
 def params_of(fn):
@@ -175,6 +243,34 @@ def record_fields(rec):
             ty, meta = parse_type(st.annotation)
             out.append((st.target.id, ty, st.value, meta))
     return out
+
+
+def settings_fields(d):
+    """settings Def -> [dict(field, ty, default node or None, name, env, ok)] for `f: Annotated[T, S(name, env=)] = default` (R94).
+    `ok` is False for a field that does not have that form; the checker says why."""
+    out = []
+    for st in d.node.body:
+        if not isinstance(st, ast.AnnAssign) or not isinstance(st.target, ast.Name):
+            continue
+        a, name, env, ok = st.annotation, None, None, False
+        if isinstance(a, ast.Subscript) and getattr(a.value, "id", "") == "Annotated" and isinstance(a.slice, ast.Tuple) \
+                and len(a.slice.elts) == 2 and isinstance(a.slice.elts[1], ast.Call) and callee(a.slice.elts[1]) == "S":
+            c = a.slice.elts[1]
+            kw = {k.arg: k.value for k in c.keywords}
+            nm = c.args[0] if len(c.args) == 1 else None
+            name = nm.value if isinstance(nm, ast.Constant) and isinstance(nm.value, str) else None
+            env = kw["env"].value if isinstance(kw.get("env"), ast.Constant) else None
+            ok = name is not None and set(kw) <= {"env"} and len(c.args) == 1
+            ty = parse_type(a.slice.elts[0])[0]
+        else:
+            ty = parse_type(a)[0]
+        out.append({"field": st.target.id, "ty": ty, "default": st.value, "name": name, "env": env, "ok": ok, "node": st})
+    return out
+
+
+def data_names(defs):
+    """The names a data type may use: every definition except a settings class, which is a parameter and nothing else (R94)."""
+    return {n for n, d in defs.defs.items() if d.kind != "settings"}
 
 
 def callee(call):
@@ -275,7 +371,7 @@ def unsafe_op_expr(node, names):
 # ---- names a generated module already uses: a definition may not take one ----------------------------------------
 def _rt_names():
     import builtins
-    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "TOOL", "run", "ctx"}
+    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "_SETTINGS", "_ADAPTERS", "TOOL", "run", "ctx"}
     for st in ast.parse(pathlib.Path(__file__).with_name("rt.py").read_text()).body:
         if isinstance(st, (ast.FunctionDef, ast.ClassDef)):
             out.add(st.name)

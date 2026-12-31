@@ -5,7 +5,7 @@ from tooldef.source import load_source, load_file
 from tooldef.check import check
 
 HEAD = '''
-from tooldef import tool, fn, Record, coalesce, adapter, op, Path, fail
+from tooldef import tool, fn, Record, coalesce, adapter, Path, fail
 @adapter(effect="read")
 def state_file() -> Path:
     """host path"""

@@ -4,7 +4,9 @@
  "tool": "chat",
  "params": {
   "prompt": "hi",
-  "model": "nope"
+  "cfg": {
+   "model": "nope"
+  }
  },
  "replies": [
   {

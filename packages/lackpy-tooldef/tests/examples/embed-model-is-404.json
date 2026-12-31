@@ -6,7 +6,9 @@
   "texts": [
    "a"
   ],
-  "model": "nope"
+  "cfg": {
+   "model": "nope"
+  }
  },
  "replies": [
   {

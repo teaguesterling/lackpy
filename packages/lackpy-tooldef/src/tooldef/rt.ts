@@ -192,6 +192,29 @@ export function add(a: any, b: any): any {
   if (typeof a === "number" && typeof b === "number") return fin(a + b);
   throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
 }
+// R98 F5: the typed forms. The generator picks one from the declared types of the operands, never from the value. The int form
+// takes a whole number in the safe range and gives an exact result in the range; the float form is plain float arithmetic.
+function whole(a: any): bigint {
+  if (typeof a !== "number" || !Number.isInteger(a) || Math.abs(a) > 2 ** 53 - 1) throw new PyValueError(`${a} is not an int in the range 2**53 - 1`);
+  return BigInt(a);
+}
+/** R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1. `spec` is [index, form]. */
+export function checkArgs(kw: any[], spec: [number, string][]): void {
+  for (const [i, form] of spec) {
+    const v = kw[i];
+    for (const x of form === "list[int]" && Array.isArray(v) ? v : form === "int" ? [v] : []) {
+      if (typeof x === "number" && Number.isInteger(x) && Math.abs(x) > 2 ** 53 - 1) throw new PyValueError(`argument ${i + 1}: ${x} is beyond 2**53 - 1`);
+    }
+  }
+}
+export const iadd = (a: number, b: number): number => exact(whole(a) + whole(b));
+export const iminus = (a: number, b: number): number => exact(whole(a) - whole(b));
+export const imul = (a: number, b: number): number => exact(whole(a) * whole(b));
+export const isum = (xs: number[]): number => exact(xs.reduce((s, x) => s + whole(x), 0n));
+export const fadd = (a: number, b: number): number => fin(a + b);
+export const fminus = (a: number, b: number): number => fin(a - b);
+export const fmul = (a: number, b: number): number => fin(a * b);
+export const fsum = (xs: number[]): number => fin(xs.reduce((s, x) => s + x, 0));
 export function minus(a: number, b: number): number {
   return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : fin(a - b);
 }
@@ -210,7 +233,7 @@ export function floordiv(a: number, b: number): number {      // rounds toward m
     const q = x / y;
     return exact(x % y !== 0n && (x < 0n) !== (y < 0n) ? q - 1n : q);
   }
-  return Math.floor(a / b);
+  return fin(Math.floor(a / b));
 }
 export function mod(a: number, b: number): number {           // the sign follows the divisor
   if (b === 0) throw new PyValueError("integer division or modulo by zero");
@@ -219,7 +242,7 @@ export function mod(a: number, b: number): number {           // the sign follow
     const r = BigInt(a) % y;
     return exact(r !== 0n && (r < 0n) !== (y < 0n) ? r + y : r);
   }
-  return a - b * Math.floor(a / b);
+  return fin(a - b * Math.floor(a / b));
 }
 export function sub(c: any, i: any): any {                    // c[i]
   if (Array.isArray(c) || typeof c === "string") {
@@ -279,6 +302,12 @@ export function isoDate(daysAgo = 0, today: string | null = null): string {
 export interface Entry { key: string; value: any }
 export function entries(d: Record<string, any>): Entry[] {
   return Object.entries(d).map(([key, value]) => ({ key, value }));
+}
+
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
+ *  bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+export function untrustedText(s: string): string {
+  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]/g, "\ufffd");
 }
 
 export function json_int(v: any): number | null {      // R85.6
@@ -376,6 +405,10 @@ const records = new WeakSet<object>();      // what mkRec made: a record is a pl
 /** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
 export function toBody(v: any): any {
   if (Array.isArray(v)) return v.map(toBody);
+  if (typeof v === "number") {                                           // R98 F8: a number that JSON cannot carry
+    if (!Number.isFinite(v)) throw new PyValueError(`the request holds ${v}, which is not finite`);
+    if (Number.isInteger(v) && Math.abs(v) > 2 ** 53 - 1) throw new PyValueError(`the request holds ${v}, a whole number beyond 2**53 - 1`);
+  }
   if (v instanceof Uint8Array || v === null || typeof v !== "object") return v === undefined ? null : v;
   const isRec = records.has(v);
   return Object.fromEntries(Object.entries(v).filter(([, x]) => !(isRec && (x === null || x === undefined))).map(([k, x]) => [k, toBody(x)]));
@@ -398,7 +431,7 @@ export function mkRec(def: RecDef, kw: Record<string, any>): any {
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
 export function decode(s: Schema, v: any, where = "reply"): any {
   const bad = (why: string): never => {
-    throw new ToolFail("protocol", `${where}: ${why}`);
+    throw new ToolFail("protocol", untrustedText(`${where}: ${why}`));
   };
   switch (s.k) {
     case "json":
@@ -499,6 +532,18 @@ export class Bound {
 }
 
 // ---- context -------------------------------------------------------------------------------------
+/** What an adapter's failure becomes (R95, spec 8.4.4): a declared kind stays; an undeclared kind and any other exception are `adapter`. */
+const firstLine = (t: unknown): string => String(t ?? "").trim().split("\n")[0].slice(0, 200);
+export function adapterFail(name: string, declared: string[], e: unknown): ToolFail {
+  if (e instanceof ToolFail) {
+    return declared.includes(e.kind) ? e
+      : new ToolFail("adapter", `adapter ${name} failed with the undeclared kind '${e.kind}': ${firstLine(e.message)}`);
+  }
+  return new ToolFail("adapter", `adapter ${name} failed: ${firstLine(e instanceof Error ? e.message : e)}`);
+}
+
+export type AdapterSpec = Record<string, [string[], boolean]>;      // adapter name -> [declared error kinds, is a scope]
+
 export class Ctx {
   flags: Flag[] = [];
   notes: string[] = [];
@@ -509,12 +554,37 @@ export class Ctx {
   today: string | null;
 
   constructor(public svc: Svc, public adapters: any, opts: RunOptions, public errors: Record<number, string>, public timeout: number,
-              public errorText: string | null = null) {
+              public errorText: string | null = null, public adapterSpec: AdapterSpec = {}) {
     this.settings = opts.settings ?? {};
     this.clock = opts.clock ?? (() => performance.now() / 1000);
     this.sleep = opts.sleep ?? ((s) => new Promise<void>((r) => setTimeout(r, s * 1000)));
     this.stores = opts.stores;
     this.today = opts.today ?? null;
+  }
+
+  /** The call of one adapter, guarded (R95). A scope adapter gives back its release function, guarded as a scope: a failure after a body
+   * that gave a result is kept as a flag, and dropped after a body that failed (rule 9.2.4). */
+  adapter(name: string): (...a: any[]) => Promise<any> {
+    const [declared, scope] = this.adapterSpec[name] ?? [[], false];
+    return async (...a: any[]) => {
+      let out: any;
+      try {
+        out = await this.adapters[name](...a);
+      } catch (e) {
+        throw adapterFail(name, declared, e);
+      }
+      if (!scope) return out;
+      return async (failed: boolean) => {
+        try {
+          await out(failed);
+        } catch (e) {
+          if (!failed) {
+            const f = adapterFail(name, declared, e);
+            this.flag(f.kind, f.message);
+          }
+        }
+      };
+    };
   }
 
   iso_date(daysAgo = 0): string {
@@ -556,13 +626,13 @@ export class Ctx {
     try {
       reply = await this.svc.request(req);
     } catch (e: any) {
-      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ToolFail("timeout", String(e.message ?? e));
-      throw new ToolFail("unreachable", String(e?.message ?? e));
+      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ToolFail("timeout", untrustedText(String(e.message ?? e)));
+      throw new ToolFail("unreachable", untrustedText(String(e?.message ?? e)));
     }
     let body: any = reply.body;
     if (!(reply.status >= 200 && reply.status < 300)) {
       const text = this.errorText !== null && body !== null && typeof body === "object" && !Array.isArray(body) ? body[this.errorText] : null;   // R85.1
-      throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? text : `${method} ${path}: HTTP ${reply.status}`, reply.status);
+      throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? untrustedText(text) : `${method} ${path}: HTTP ${reply.status}`, reply.status);
     }
     if (o.stream) return this.events(body, returns, o.done, o.stream);
     if (returns.k === "bytes") return body;

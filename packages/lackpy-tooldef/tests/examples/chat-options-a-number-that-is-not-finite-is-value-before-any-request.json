@@ -1,0 +1,19 @@
+{
+ "name": "chat-options-a-number-that-is-not-finite-is-value-before-any-request",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi",
+  "options": {"temperature": 1e999}
+ },
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ },
+ "settings": {},
+ "store_before": {},
+ "replies": []
+}
