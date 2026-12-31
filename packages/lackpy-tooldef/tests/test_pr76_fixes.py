@@ -70,3 +70,30 @@ def test_f5_typescript_names_the_form_after_the_declared_types(tool, want):
     from tooldef.ir import build_tool_ir
     from tooldef.source import load_file
     assert want in generate_ts_files(build_tool_ir(load_file(FIT / "arith.py"), tool))["ts"]
+
+
+# ---- F9: error_text is a string literal; fail(status=) is an int or None --------------------------------------------------
+SVC = "svc = service('svc', bases={'a': '{addr}'}, config={'addr': str}, %s)\n"
+
+
+@pytest.mark.parametrize("opt", ["error_text=5", "error_text=open", "error_text=None", "error_text=['e']", "error_text=f'e{1}'", "error_text=b'e'"])
+def test_f9_error_text_that_is_not_a_string_literal_is_a_diagnostic_not_an_exception(opt):
+    src = SVC % opt + "@svc.op\ndef r(k: str) -> Json:\n    return get('a', '/r')\n@tool\ndef t(k: str) -> Json:\n    return r(k)\n"
+    assert "error-text" in rules(src)
+
+
+def test_f9_error_text_as_a_string_literal_is_clean():
+    src = SVC % "error_text='error'" + "@svc.op\ndef r(k: str) -> Json:\n    return get('a', '/r')\n@tool\ndef t(k: str) -> Json:\n    return r(k)\n"
+    assert rules(src) == []
+
+
+@pytest.mark.parametrize("status", ["'404'", "4.5", "True", "k", "[1]"])
+def test_f9_fail_status_that_is_not_an_int_or_none_is_refused(status):
+    src = f"@tool\ndef t(k: str) -> int:\n    return fail('gone', 'no', status={status})\n"
+    assert "fail-status" in rules(src)
+
+
+@pytest.mark.parametrize("status", ["404", "None", "-1"])
+def test_f9_fail_status_int_or_none_is_clean(status):
+    src = f"@tool\ndef t(k: str) -> int:\n    return fail('gone', 'no', status={status})\n"
+    assert "fail-status" not in rules(src)

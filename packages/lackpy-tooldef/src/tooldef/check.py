@@ -230,6 +230,9 @@ class Checker:
             kws = {k.arg: k.value for k in d.node.value.keywords}
             node = kws.get("errors")
             kinds = [v.value for v in node.values if isinstance(v, ast.Constant)] if isinstance(node, ast.Dict) else []
+            et = kws.get("error_text")
+            if et is not None and not (isinstance(et, ast.Constant) and isinstance(et.value, str)):
+                self.add("error-text", f"{d.name}: error_text is a string literal naming a field of an error reply (R98 F9)", d.node)
         else:
             errs = d.opts.get("errors")
             kinds = [k for k in errs if isinstance(k, str)] if isinstance(errs, (set, list, tuple, dict, frozenset)) else []
@@ -696,7 +699,9 @@ class Checker:
         name = callee(e)
         argt = [self.ex(a, narrow) for a in e.args]
         for k in e.keywords:
-            self.ex(k.value, narrow)
+            t = self.ex(k.value, narrow)
+            if name == "fail" and k.arg == "status" and t is not None and t not in (INT, Ty("none"), Ty("opt", INT)):
+                self.add("fail-status", f"fail(status=) takes an int or None, not {t} (R98 F9)", k.value)
         sc = store_call(self.defs, e)
         if sc:
             return self.store_op(sc, e, argt)
