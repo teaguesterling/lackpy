@@ -143,3 +143,35 @@ def test_a_read_from_a_descriptor_that_is_not_open_gives_an_empty_item_not_the_l
     script = 'TD_FD=7; TD_ITEM=stale; td_get 2>/dev/null; printf "get=%s item=[%s]" $? "$TD_ITEM" > "{o}"'.format(o=tmp_path / "o")
     run(cmd, script, tmp_path)
     assert (tmp_path / "o").read_text() == "get=1 item=[]", label
+
+
+PAIR_SRC = SRC + '''
+class Pair(Record):
+    a: str
+    b: str
+@svc.op
+def pair_op() -> Pair:
+    return get("api", "/pair")
+@tool
+def pair() -> Pair:
+    return pair_op()
+'''
+
+
+@needs_jq
+@pytest.mark.parametrize("label,cmd", SHELLS, ids=[s[0] for s in SHELLS])
+@pytest.mark.parametrize("sent", ["ok", "ok,a"], ids=["no-field", "one-field-short"])
+def test_a_decoded_reply_that_ends_early_fails_with_kind_value(tmp_path, label, cmd, sent):
+    """a `jq` that exits 0 and prints too few items must not leave the missing fields as empty text (14.3.22)"""
+    (tmp_path / "secfix.py").write_text(PAIR_SRC)
+    (tmp_path / "tool.sh").write_text(tool_text(ex_of(tmp_path, "d", "pair", {}, [])))
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    printed = "".join(f"{x}\\037" for x in sent.split(","))
+    (stub / "jq").write_text(f"#!/bin/sh\ncat > /dev/null\nprintf '{printed}'\n")
+    (stub / "jq").chmod(0o755)
+    script = ('export TOOLDEF_NO_MAIN=1\nPATH="{b}:$PATH"\n. "{t}"\nTD_BODY=\'{{"a":"x","b":"y"}}\'; TD_WHERE=reply; td_dec_1; rc=$?\n'
+              'printf "rc=%s kind=%s" $rc "$TOOLDEF_FAIL_KIND" > "{o}"').format(b=stub, t=tmp_path / "tool.sh", o=tmp_path / "o")
+    done = run(cmd, script, tmp_path)
+    assert done.returncode == 0, done.stderr[:300]
+    assert (tmp_path / "o").read_text() == "rc=1 kind=value", (label, sent)

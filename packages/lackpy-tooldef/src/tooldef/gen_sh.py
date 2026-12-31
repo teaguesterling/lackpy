@@ -437,16 +437,17 @@ class Gen:
              f'{name}_r() {{',
              '  td_get; if [ "$TD_ITEM" != ok ]; then td_get;' + (' case $TD_ITEM in "$TD_VAL"*) td_hard value "${TD_ITEM#"$TD_VAL"}"; return 1 ;; esac;' if self.caller else '')
              + ' tooldef_fail protocol "$TD_ITEM"; return 1; fi']
+        END = '{ td_hard value "a decoded reply ended early"; return 1; }'          # every item ends in U+001F, so a read that finds none is a fault (14.3.22)
         for s, kd, pr, _e in lv:
             nm = base + s
             chk = {"int": 'td_isint "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad int"; return 1; }',
                    "bool": 'td_isbool "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad bool"; return 1; }',
                    "flag": 'td_isbool "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad flag"; return 1; }'}.get(pr, ":")
             if kd == "s":
-                L.append(f'  td_get; {chk}; {nm}=$TD_ITEM')
+                L.append(f'  td_get || {END}; {chk}; {nm}=$TD_ITEM')
             else:
-                L.append(f'  td_get; td_isint "$TD_ITEM" || {{ tooldef_fail protocol "$TD_WHERE: bad count"; return 1; }}; td_c=$TD_ITEM; {nm}=(); td_k=0')
-                L.append(f'  while [ $td_k -lt $td_c ]; do td_get; {chk}; {nm}[$td_k]=$TD_ITEM; td_k=$((td_k+1)); done')
+                L.append(f'  td_get || {END}; td_isint "$TD_ITEM" || {{ tooldef_fail protocol "$TD_WHERE: bad count"; return 1; }}; td_c=$TD_ITEM; {nm}=(); td_k=0')
+                L.append(f'  while [ $td_k -lt $td_c ]; do td_get || {END}; {chk}; {nm}[$td_k]=$TD_ITEM; td_k=$((td_k+1)); done')
         L.append("  return 0\n}")
         self.decs.append("\n".join(L))
         return name
