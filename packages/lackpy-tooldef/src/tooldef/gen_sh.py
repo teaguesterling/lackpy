@@ -1552,3 +1552,33 @@ def coverage(tools, adapters=None):
 def render_coverage(rows):
     w = max(len(r[0]) for r in rows)
     return "\n".join(f"{r[0]:<{w}}  {r[1]:<9}  {r[2]}".rstrip() for r in rows)
+
+
+def main(argv=None):
+    """python -m tooldef.gen_sh [--adapters a,b] [--out DIR] FILE.py...  Writes DIR/<tool>.sh for each tool it accepts and prints the coverage table."""
+    import argparse, sys
+    from .ir import build_tool_ir, tools_of_file
+    from .source import load_file
+    ap = argparse.ArgumentParser(prog="tooldef.gen_sh")
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("--out", default=".")
+    ap.add_argument("--adapters", default=None, help="comma list of the adapters that have a shell body; default: do not check")
+    a = ap.parse_args(argv)
+    ads = None if a.adapters is None else {x for x in a.adapters.split(",") if x}
+    tools = []
+    for f in a.files:
+        p = pathlib.Path(f)
+        defs = load_file(p)
+        tools += [(t, build_tool_ir(defs, t)) for t in tools_of_file(defs, p.stem)]
+    rows = coverage(tools, ads)
+    out = pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name, status, _r, text in rows:
+        if text:
+            (out / f"{name}.sh").write_text(text)
+    print(render_coverage(rows))
+    return 0 if all(r[1] == "generated" for r in rows) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -52,7 +52,9 @@ td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8
 }
 td_isbool() { case $1 in 0|1) return 0 ;; esac; return 1; }
 td_jstr() { TD_J=$(jq -nr --arg s "$1" '$s|tojson'); }
-td_q() { TD_Q=$(jq -nr --arg s "$1" '$s|@uri'); }
+td_q() {                     # percent-encode as Python quote(safe=""): jq 1.6 leaves ! * ' ( ) bare, jq 1.7 and later encode them
+  TD_Q=$(jq -nr --arg s "$1" '$s|@uri|gsub("!";"%21")|gsub("\\*";"%2A")|gsub("\u0027";"%27")|gsub("\\(";"%28")|gsub("\\)";"%29")')
+}
 td_jqs() { local_p=$1; shift; TD_R=$(jq -nj "$local_p" "$@"; printf x); TD_R=${TD_R%x}; }
 td_len() { td_jqs '$s|length' --arg s "$1"; }
 td_strip() { td_jqs '$s|sub("^\\s+";"")|sub("\\s+$";"")' --arg s "$1"; }

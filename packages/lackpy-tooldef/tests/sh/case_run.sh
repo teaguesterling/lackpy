@@ -2,7 +2,7 @@
 # Files in the folder: tool.sh params.json settings.json routes.json adapters.sh, store/ (before), and the flags no_store, store_fail.json,
 # fake_clock, stream. It writes result.json: the same shape as the Python replay (json or fail, flags, notes, log, store_after, elapsed).
 [ -z "${ZSH_VERSION:-}" ] || emulate -R ksh
-C=$PWD; LOG=$C/log.jsonl; SB=$C/store
+C=${1:-$PWD}; LOG=$C/log.jsonl; SB=$C/store
 export TOOLDEF_NO_MAIN=1
 . "$C/tool.sh"
 : > "$LOG"; mkdir -p "$C/cnt" "$SB"; echo 0 > "$C/clock"
