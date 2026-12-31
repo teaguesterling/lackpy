@@ -46,7 +46,8 @@ td_need_jq() {
 
 # ---- reading the items jq prints: each ends in U+001F -------------------------------------------------
 td_next() {                  # the next item of TD_O -> TD_ITEM. read stops at the first U+001F; the "${TD_O%%...*}" and "${TD_O#*...}" forms are quadratic on a 1 MB item
-  IFS= read -r -d "$TD_US" TD_ITEM <<< "$TD_O"; TD_O=${TD_O:$((${#TD_ITEM}+1))}
+  IFS= read -r -d "$TD_US" TD_ITEM <<< "$TD_O" || TD_ITEM=$TD_O      # no U+001F left: the rest is the item (the here-string adds a newline to what read gives)
+  TD_O=${TD_O:$((${#TD_ITEM}+1))}
 }
 td_nous() { case $1 in *"$TD_US"*) tooldef_fail protocol "a string holds the field separator U+001F"; return 1 ;; esac; }       # 14.3.9
 td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8)
