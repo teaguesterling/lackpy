@@ -43,10 +43,12 @@ class Lower(ast.NodeTransformer):
                 node.func = _ctx_attr("adapters", f.id)
             elif f.id == "every":
                 node.func = _ctx_attr("every")
-            elif f.id == "attempt":
-                lam = ast.Lambda(args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]),
-                                 body=node.args[0])
-                node.args = [lam]
+            elif f.id == "attempt":                          # R75: attempt(f, a) -> attempt(f, ctx, a); an adapter hangs on ctx
+                f0 = node.args[0]
+                if self.kinds.get(f0.id) == "adapter":
+                    node.args[0] = _ctx_attr("adapters", f0.id)
+                else:
+                    node.args.insert(1, _name("ctx"))
         return node
 
     def visit_Expr(self, node):
@@ -163,8 +165,7 @@ def gen_fn(d, lower):
 
 def gen_scope(d, lower):
     stmts = _stmts(d["body"], lower)
-    i = next(k for k, s in enumerate(stmts) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
-             and getattr(s.value.func, "id", "") == "hold")
+    i = next(k for k, s in enumerate(stmts) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield))     # R76
     pre, post = stmts[:i], stmts[i + 1:]
     head = f"@contextlib.contextmanager\ndef {d['name']}({_signature(d['params'], d['defaults'])}):\n" + "\n".join(_prologue(d["params"]))
     body = _unparse_all(pre) + "\n    def _after():\n" + _unparse_all(post, "        ") + "\n"

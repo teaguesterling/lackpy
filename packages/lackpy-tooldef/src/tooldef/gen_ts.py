@@ -314,7 +314,8 @@ class Emit:
         if kind == "adapter":
             return f"(await ctx.adapters.{name}({', '.join(self.ex(a) for a in e.args)}))"
         if name == "attempt":
-            return f"(await rt.attempt(async () => {self.ex(e.args[0])}))"
+            call = ast.Call(func=e.args[0], args=e.args[1:], keywords=e.keywords)          # R75: attempt(f, a) is the call f(a)
+            return f"(await rt.attempt(async () => {self.ex(call)}))"
         if name == "iso_date":
             return f"ctx.iso_date({', '.join(self.args(e, ('days_ago',)))})"
         if name in BUILTINS:
@@ -521,8 +522,7 @@ def gen_fn(d, em):
 
 def gen_scope(d, em):
     body = _stmts(d["body"])
-    i = next(k for k, s in enumerate(body) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
-             and getattr(s.value.func, "id", "") == "hold")
+    i = next(k for k, s in enumerate(body) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield))     # R76
     pre, post = body[:i], body[i + 1:]
     head, pro = _fn_params(d)
     hoist = _hoist(em, body, {p["name"] for p in d["params"]})

@@ -28,7 +28,7 @@ def asr(audio: Path, model: str = "asr", timestamps: bool = False) -> Transcript
     failed = 0
     with device_lock(), borrowed(m):
         for i, w in enumerate(windows):
-            r = attempt(recognize(w))
+            r = attempt(recognize, w)
             if r.failed and r.kind in ["auth", "locked", "unreachable"]:
                 fail(r.kind, r.message)
             if r.failed:

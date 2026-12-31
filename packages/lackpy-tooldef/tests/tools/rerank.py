@@ -23,7 +23,7 @@ def by_score(reply: RerankReply, cands: list[str]) -> list[int]:
 def pick_reranker(model: str | None) -> str | None:
     if model is not None:
         return resolve_model(model)
-    have = attempt(installed_ids())
+    have = attempt(installed_ids)
     if have.ok:
         for m in model_roles("rerank"):
             if m in have.value:

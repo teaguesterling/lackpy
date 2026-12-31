@@ -111,7 +111,7 @@ def test_r22_attempt_value_needs_ok():
     assert "optional-access" in rules('''
 @tool
 def t(x: int) -> int:
-    r = attempt(pure_helper(x))
+    r = attempt(pure_helper, x)
     return r.value
 ''')
 
@@ -119,7 +119,7 @@ def test_r22_attempt_value_after_failed_exit_is_allowed():
     assert "optional-access" not in rules('''
 @tool
 def t(x: int) -> int:
-    r = attempt(pure_helper(x))
+    r = attempt(pure_helper, x)
     if r.failed:
         fail(r.kind, r.message)
     return r.value

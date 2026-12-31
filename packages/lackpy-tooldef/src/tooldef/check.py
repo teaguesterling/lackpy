@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from lackpy.lang import validate
 
-from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, body_of, callee, calls_in, effect_of,
+from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, attempted, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
                      STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS)
 
@@ -144,6 +144,8 @@ class Checker:
     def run(self) -> Report:
         for line, msg in self.defs.problems:
             self.diags.append(Diagnostic("import", msg, line, "module"))
+        for mod, line, msg in self.defs.toplevel:
+            self.diags.append(Diagnostic("toplevel", msg, line, mod))
         for d in self.defs.defs.values():
             self.where = d.name
             if d.name in RESERVED_NAMES:
@@ -331,6 +333,7 @@ class Checker:
         self.check_default_literals(d)
         if d.kind == "tool":
             self.check_columns(d)
+        self.check_yield(d)
         self.lackpy_tier(d)
         self.check_free_names(d)
         for st in body_of(fn):
@@ -342,6 +345,13 @@ class Checker:
             env[name] = ty
         self.env = env
         self.block(body_of(fn), {})
+
+    def check_yield(self, d):
+        """R76: a scope has exactly one `yield`, a bare statement of its body. Nowhere else is a yield allowed."""
+        stmts = [st for st in body_of(d.node) if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None]
+        self.ok_yield = {id(st.value) for st in stmts} if d.kind == "scope" else set()
+        if d.kind == "scope" and len(stmts) != 1:
+            self.add("yield", f"a scope has exactly one bare yield statement, where the body of the with runs; {d.name} has {len(stmts)}", d.node)
 
     def check_free_names(self, d):
         """A name loaded in a body is a parameter, a local, a definition of the closure or a tooldef name. The generated
@@ -372,6 +382,8 @@ class Checker:
     def lackpy_tier(self, d):
         fn = ast.parse(ast.unparse(d.node)).body[0]
         fn.decorator_list = []
+        fn.body = [ast.Pass() if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None
+                   and d.kind == "scope" else st for st in fn.body]        # lackpy-lang forbids Yield; check_yield rules on it
         fn.returns = None
         for a in fn.args.args:
             a.annotation = None
@@ -389,6 +401,20 @@ class Checker:
         if d.kind == "tool" and comp and decl and EFFECT_ORDER[decl] < EFFECT_ORDER[comp]:
             self.add("effect", f"declared effect {decl!r} is lower than the computed effect {comp!r}", d.node)
 
+    def check_attempt(self, n):
+        """R75: attempt(f, args...) takes the function, then its arguments; f is an op, a tool, a helper or an adapter."""
+        a = n.args[0] if n.args else None
+        d = self.defs.get(a.id) if isinstance(a, ast.Name) else None
+        if d is not None and d.kind in ("op", "fn", "tool", "adapter") and not any(k.arg is None for k in n.keywords):
+            return
+        if isinstance(a, ast.Call) and not n.args[1:] and not n.keywords:
+            args = [ast.unparse(x) for x in a.args] + [f"{k.arg}={ast.unparse(k.value)}" for k in a.keywords]
+            right = ", ".join([ast.unparse(a.func)] + args)
+            self.add("attempt-form", f"attempt takes the function, then its arguments: write attempt({right}), not {ast.unparse(n)}", n)
+        else:
+            self.add("attempt-form", "attempt takes the function, then its arguments: the first argument is the name of an op, "
+                     "a tool, a helper or an adapter", n)
+
     def subset_node(self, n, d):
         if type(n) in REFUSED_NODES:
             self.add("refused", f"{REFUSED_NODES[type(n)]} is refused by the subset", n)
@@ -398,12 +424,17 @@ class Checker:
             f = n.func
             if store_call(self.defs, n):
                 pass                                   # checked with its types in call()
+            elif callee(n) == "attempt":
+                self.check_attempt(n)
             elif isinstance(f, ast.Attribute) and f.attr in MUTATING | {"get"}:
                 self.add("refused", f".{f.attr}() is refused (no mutation, no .get)", n)
             elif isinstance(f, ast.Attribute) and f.attr not in STR_METHODS | {"strip", "join"}:
                 self.add("not-allowed", f"method .{f.attr}() is not in the allowed list", n)
             if any(k.arg is None for k in n.keywords):
                 self.add("refused", "star arguments are refused", n)
+        elif isinstance(n, (ast.Yield, ast.YieldFrom)):
+            if id(n) not in self.ok_yield:
+                self.add("yield", "yield is allowed only as a bare statement of the body of a @scope (R76)", n)
         elif isinstance(n, ast.AugAssign):
             self.add("not-allowed", "augmented assignment is not in the allowed statements", n)
         elif isinstance(n, ast.stmt) and not isinstance(n, ALLOWED_STMT) and type(n) not in REFUSED_NODES:
@@ -668,8 +699,9 @@ class Checker:
             a = argt[0] if argt else None
             return strip_opt(a) if a is not None else (argt[1] if len(argt) > 1 else None)
         if name == "attempt":
-            inner = e.args[0] if e.args else None
-            it = self.ex(inner, narrow) if inner is not None else None
+            a = e.args[0] if e.args else None
+            d = self.defs.get(a.id) if isinstance(a, ast.Name) else None
+            it = parse_type(d.node.returns)[0] if d is not None and d.kind in ("op", "fn", "tool", "adapter") else None
             return Ty("result", it)
         if name in ("len", "sum", "int"):
             return INT

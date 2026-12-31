@@ -1,10 +1,12 @@
 """Stage a, part 1: read tool source files into definitions (no import, no execution)."""
-import ast, pathlib
+import ast, pathlib, sys
 from dataclasses import dataclass, field
+
+from .toplevel import check_toplevel
 
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
                  "iso_date", "enumerate", "entries", "coalesce"}
-STMT_FUNCS = {"fail", "flag", "note", "emit", "hold"}          # statement-level forms
+STMT_FUNCS = {"fail", "flag", "note", "emit"}          # statement-level forms
 SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
 # keys of Annotated[T, P(...)] on a parameter. "name" is checked as an identifier; setting, default, required are not hints.
@@ -25,6 +27,8 @@ class Def:
 class Defs:
     defs: dict = field(default_factory=dict)       # name -> Def, in source order
     problems: list = field(default_factory=list)   # (line, message) found while loading
+    toplevel: list = field(default_factory=list)   # (module, line, message): a top-level form not on the closed list (R90)
+    trees: dict = field(default_factory=dict)      # module name -> the parsed tree that the check saw; the direct run runs these
 
     def of(self, kind):
         return [d for d in self.defs.values() if d.kind == kind]
@@ -49,9 +53,16 @@ def _deco(d):
 
 
 def _add(defs, tree, modname, load_sibling):
+    defs.trees[modname] = tree
+    defs.toplevel += [(modname, line, msg) for line, msg in check_toplevel(tree)]
     for st in tree.body:
         if isinstance(st, ast.ImportFrom):
             if st.module == "tooldef" or st.module == "typing":
+                continue
+            if st.level or not st.module:
+                continue                                   # check_toplevel reports a relative import
+            if st.module in sys.stdlib_module_names or st.module in sys.builtin_module_names:
+                defs.problems.append((st.lineno, f"import of {st.module!r}: a sibling file may not take the name of a standard module"))
                 continue
             sib = load_sibling(st.module)
             if sib is None:
@@ -182,8 +193,22 @@ def callee(call):
     return call.func.id if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) else None
 
 
+def attempted(call):
+    """attempt(f, a, k=v) -> the call f(a, k=v) that attempt makes (R75); anything else -> None."""
+    if callee(call) == "attempt" and call.args and isinstance(call.args[0], ast.Name):
+        return ast.copy_location(ast.Call(func=call.args[0], args=call.args[1:], keywords=call.keywords), call)
+    return None
+
+
 def calls_in(node):
-    return [n for n in ast.walk(node) if isinstance(n, ast.Call)]
+    """Every call in node, and for attempt(f, ...) also the call of f that it makes, so effects and closures see it."""
+    out = []
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call):
+            out.append(n)
+            if (a := attempted(n)) is not None:
+                out.append(a)
+    return out
 
 
 def body_of(fn):

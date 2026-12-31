@@ -86,6 +86,29 @@ A request in `log` has `method`, the percent-encoded `path`, and `query` and `js
 comment text above is for reading only; a real file has no comments. An example for a tool that sorts holds a tie (R25),
 and a header-only tool has an example with no replies (R15).
 
+## The direct run
+
+The tool file is also Python. `from tooldef import tool, fn, Record, ...` gives real objects (`tooldef.lang`), and
+`tooldef.direct` runs a file with them, as the reference for the other targets (spec 13.6):
+
+```python
+from tooldef import direct
+mod = direct.load("tests/tools/load.py")        # runs the check first; a file with a diagnostic raises CheckFailed
+out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fast")   # the contract of a generated run()
+```
+
+The built-ins and the run time are the functions in `rt.py`, imported, not copied. A construct in a tool file means what it
+means in Python, with **one exception** (R77): `load` rewrites the f-string path of an op, so each value in it is quoted
+(`q()`), as the generated modules quote it. Nothing else is rewritten. `attempt(f, args)` takes the function, then its
+arguments (R75); a scope marks its body with one bare `yield` (R76). `tests/test_examples_direct.py` replays every example
+through the direct run.
+
+The direct run executes only a tree that the checker passed whole (R90). The checker holds a closed list of top-level forms
+(`tooldef/toplevel.py`): imports, `name = service|store|secret|setting|bearer(...)`, `class X(Record)`, and decorated defs, with
+literal and type forms only; it applies to the file and to each sibling. `load` runs the parsed trees the checker saw and reads no
+file twice. As a second barrier, the tree runs with no `open`, `eval`, `exec`, `compile`, `getattr` and an `__import__` that serves
+only tooldef, typing and the checked siblings.
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
