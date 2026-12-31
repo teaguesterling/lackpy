@@ -729,6 +729,7 @@ class Checker:
         if isinstance(e, ast.BinOp):
             l = self.ex(e.left, narrow)
             r = self.ex(e.right, narrow)
+            self.arith_operands(e, l, r, narrow)
             if isinstance(e.op, ast.Div):
                 return FLOAT
             if isinstance(e.op, (ast.FloorDiv, ast.Mod)) and FLOAT in (l, r):
@@ -773,6 +774,24 @@ class Checker:
             if isinstance(c, ast.expr):
                 self.ex(c, narrow)
         return None
+
+    def declared_numeric(self, x, t, narrow):
+        """R102 D1: True when the operand x is known as int or float by its declared type. A narrowing test does not count: the
+        TypeScript target types a name by its declaration only, so a narrowed `int | None` would still pick its form by value."""
+        if isinstance(x, (ast.Name, ast.Attribute)) and narrow.get(key_of(x)) == "some":
+            t = self.ex_raw(x, narrow, quiet=True)
+        return t in (INT, FLOAT)
+
+    def arith_operands(self, e, l, r, narrow):
+        if not isinstance(e.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)):
+            return
+        if isinstance(e.op, ast.Add) and l is not None and l == r and (l == STR or l.kind == "list"):
+            return                                          # concatenation, not arithmetic
+        for x, t in ((e.left, l), (e.right, r)):
+            if not self.declared_numeric(x, t, narrow):
+                self.add("arith-type", f"{type(e.op).__name__} on {ast.unparse(x)}, whose declared type is {t if t is not None else 'unknown'}, "
+                         "not int or float: the TypeScript target picks the int or float form from declared types (R102 D1)", e)
+                return
 
     def attr_type(self, base, e, bk, narrow, quiet):
         a = e.attr
@@ -841,6 +860,9 @@ class Checker:
             return Ty("result", it)
         if name == "sum":
             a = argt[0] if argt else None
+            if not (a is not None and a.kind == "list" and a.arg in (INT, FLOAT)) and self.defs.get("sum") is None:
+                self.add("arith-type", f"sum of {ast.unparse(e.args[0]) if e.args else 'nothing'}, whose declared type is "
+                         f"{a if a is not None else 'unknown'}, not list[int] or list[float] (R102 D1)", e)
             return a.arg if a is not None and a.kind == "list" and a.arg == FLOAT else INT
         if name == "sqrt":
             return FLOAT

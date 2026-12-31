@@ -13,8 +13,6 @@ def table() -> dict[str, int]:
     return table_op()
 
 @tool
-def double(a: float | None = None) -> float:
-    """Twice a, or 0.0 when none."""
-    if a is None:
-        return 0.0
+def double(a: float) -> float:
+    """Twice a."""
     return a + a
