@@ -1,0 +1,65 @@
+name: tooldef
+
+# Runs the lackpy-tooldef suite. A separate file, not a job in ci.yml, so that the
+# path filter below does not skip the existing `test` job on other changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/lackpy-tooldef/**"
+      - "packages/lackpy-lang/**"
+      - ".github/workflows/tooldef.yml"
+  pull_request:
+    paths:
+      - "packages/lackpy-tooldef/**"
+      - "packages/lackpy-lang/**"
+      - ".github/workflows/tooldef.yml"
+
+permissions:
+  contents: read
+
+env:
+  # With node and tsc both present, exactly one test skips: the example that
+  # is not for the TypeScript target. Any other skip means a tool is missing.
+  EXPECTED_SKIPS: "1"
+  TYPESCRIPT_VERSION: "5.6.3"
+
+jobs:
+  tooldef:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["18", "lts/*"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Install
+        run: pip install -e ./packages/lackpy-lang -e "./packages/lackpy-tooldef[dev]"
+      - name: Install the TypeScript compiler (test-only tool)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tsc" --no-audit --no-fund "typescript@${TYPESCRIPT_VERSION}"
+          echo "TOOLDEF_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc" >> "$GITHUB_ENV"
+      - name: Show tool versions
+        run: node --version && "$TOOLDEF_TSC" --version
+      - name: Run tests
+        run: pytest packages/lackpy-tooldef/tests -q -rs --junitxml="$RUNNER_TEMP/tooldef.xml"
+      - name: Fail on a skip that needs node or tsc
+        run: |
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse(os.environ["RUNNER_TEMP"] + "/tooldef.xml").getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          skipped, tests = int(suite.get("skipped")), int(suite.get("tests"))
+          want = int(os.environ["EXPECTED_SKIPS"])
+          print(f"tests={tests} skipped={skipped} expected_skips={want}")
+          if tests == 0 or skipped > want:
+              raise SystemExit(f"{skipped} skipped, expected at most {want}: node or tsc is missing")
+          PY
