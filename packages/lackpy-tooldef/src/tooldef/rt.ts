@@ -510,7 +510,7 @@ export class Bound {
       return await fn(this.binding);
     } catch (e) {
       if (e instanceof ToolFail) throw e;
-      if (e instanceof StoreError) throw new ToolFail(e.tooldefKind, `${this.decl.name}: ${e.message}`);
+      if (e instanceof StoreError) throw new ToolFail(e.tooldefKind, untrustedText(`${this.decl.name}: ${e.message}`));
       throw e;
     }
   }
@@ -537,9 +537,9 @@ const firstLine = (t: unknown): string => String(t ?? "").trim().split("\n")[0].
 export function adapterFail(name: string, declared: string[], e: unknown): ToolFail {
   if (e instanceof ToolFail) {
     return declared.includes(e.kind) ? e
-      : new ToolFail("adapter", `adapter ${name} failed with the undeclared kind '${e.kind}': ${firstLine(e.message)}`);
+      : new ToolFail("adapter", untrustedText(`adapter ${name} failed with the undeclared kind '${e.kind}': ${firstLine(e.message)}`));
   }
-  return new ToolFail("adapter", `adapter ${name} failed: ${firstLine(e instanceof Error ? e.message : e)}`);
+  return new ToolFail("adapter", untrustedText(`adapter ${name} failed: ${firstLine(e instanceof Error ? e.message : e)}`));
 }
 
 export type AdapterSpec = Record<string, [string[], boolean]>;      // adapter name -> [declared error kinds, is a scope]

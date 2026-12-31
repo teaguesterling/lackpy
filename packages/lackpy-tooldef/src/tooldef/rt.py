@@ -350,11 +350,11 @@ class Bound:
         except ToolFail:
             raise
         except (OSError, ValueError) as e:
-            raise ToolFail("store", f"{self.decl.name}: {e}")
+            raise ToolFail("store", untrusted_text(f"{self.decl.name}: {e}"))
         except Exception as e:
             kind = getattr(e, "tooldef_kind", None)
             if kind:
-                raise ToolFail(kind, f"{self.decl.name}: {e}")
+                raise ToolFail(kind, untrusted_text(f"{self.decl.name}: {e}"))
             raise
 
     def get(self):
@@ -386,8 +386,8 @@ def adapter_fail(name, declared, e):
     if isinstance(e, ToolFail):
         if e.kind in declared:
             return e
-        return ToolFail("adapter", f"adapter {name} failed with the undeclared kind {e.kind!r}: {_first_line(e.message)}")
-    return ToolFail("adapter", f"adapter {name} failed: {_first_line(e)}")
+        return ToolFail("adapter", untrusted_text(f"adapter {name} failed with the undeclared kind {e.kind!r}: {_first_line(e.message)}"))
+    return ToolFail("adapter", untrusted_text(f"adapter {name} failed: {_first_line(e)}"))
 
 
 class _GuardedScope:
