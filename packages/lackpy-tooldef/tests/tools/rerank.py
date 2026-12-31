@@ -1,5 +1,5 @@
 from tooldef import tool, fn, Record, attempt, fail, note, coalesce, unique, sort_by, enumerate, ints
-from dev import (device_lock, borrowed, resolve_model, installed_ids, model_roles, chat_model,
+from dev import (DeviceSettings, device_lock, borrowed, resolve_model, installed_ids, model_roles, chat_model,
                    rerank_op, chat_once, ChatRequest, Message, Hit, RerankReply)
 
 class Scored(Record):
@@ -31,14 +31,14 @@ def pick_reranker(model: str | None) -> str | None:
     return None
 
 @tool(effect="control")
-def rerank(query: str, candidates: list[str], model: str | None = None) -> list[str]:
+def rerank(query: str, candidates: list[str], device: DeviceSettings, model: str | None = None) -> list[str]:
     """Order candidates by relevance to the query."""
     cands = [c for c in candidates if len(c.strip()) > 0]
     if len(cands) == 0:
         fail("empty", "no candidates")
     rr = pick_reranker(model)
     if rr is not None:
-        with device_lock(), borrowed(rr):
+        with device_lock(), borrowed(rr, device):
             reply = rerank_op(rr, query, cands)
         return [cands[i] for i in by_score(reply, cands)]
     note("no reranker installed; ranking with a prompt to the chat model")

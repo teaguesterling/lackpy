@@ -33,8 +33,10 @@ def test_ir_is_json_and_body_roundtrips_to_the_same_source():
 
 def test_setting_default_is_recorded_not_evaluated():
     t = ir("load")
-    wait = next(p for p in t["params"] if p["name"] == "wait")
-    assert wait["setting"] == "load.timeout" and wait["default"] == 180 and wait["required"] is False
+    cfg = next(p for p in t["params"] if p["name"] == "cfg")
+    assert cfg["settings"] == "LoadSettings" and cfg["required"] is True
+    wait = next(f for f in t["defs"]["LoadSettings"]["fields"] if f["name"] == "wait")
+    assert wait["setting"] == "load.timeout" and wait["env"] == "LOAD_TIMEOUT" and wait["default"]["value"] == 180
 
 
 def test_stream_tool_is_marked_stream():

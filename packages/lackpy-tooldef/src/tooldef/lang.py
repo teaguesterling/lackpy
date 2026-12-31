@@ -21,31 +21,27 @@ def current():
     return ctx
 
 
-class _Setting:
-    """The default of a parameter that a setting supplies. Resolved when the definition is called."""
-    def __init__(self, name, default, env=None):
-        self.name, self.default, self.env = name, default, env
+class S:
+    """`Annotated[str, S("tts.voice", env="TTT_VOICE")]`: the name of a setting, and an environment hint (spec 6.3.6; no code here reads it)."""
+    def __init__(self, name, env=None):
+        self.name, self.env = name, env
 
 
-def setting(name, default, env=None):
-    return _Setting(name, default, env)
+class Settings(rt.Record):
+    """A record of values that the user sets and a tool only reads (R94). The surface fills it; `sources()` says from which names."""
+    @classmethod
+    def sources(cls):
+        """[(field, setting name, default)] in field order."""
+        out = []
+        for n, tp, d in cls.fields():
+            s = next((m for m in typing.get_args(tp)[1:] if isinstance(m, S)), None)
+            if s is not None:
+                out.append((n, s.name, d))
+        return out
 
-
-def _resolved(f):
-    """Wrap f so a _Setting default becomes the setting's value in the current context (as the generated prologue does)."""
-    sig = inspect.signature(f)
-    if not any(isinstance(p.default, _Setting) for p in sig.parameters.values()):
-        return f
-
-    @functools.wraps(f)
-    def wrapper(*a, **k):
-        bound = sig.bind(*a, **k)
-        bound.apply_defaults()
-        for n, v in bound.arguments.items():
-            if isinstance(v, _Setting):
-                bound.arguments[n] = current().setting(v.name, v.default)
-        return f(*bound.args, **bound.kwargs)
-    return wrapper
+    @classmethod
+    def from_settings(cls, ctx):
+        return cls(**{n: ctx.setting(name, d) for n, name, d in cls.sources()})
 
 
 def _decorator(kind, mk):
@@ -59,14 +55,12 @@ def _decorator(kind, mk):
     return deco
 
 
-tool = _decorator("tool", lambda f, o: _resolved(f))
-fn = _decorator("fn", lambda f, o: _resolved(f))
+tool = _decorator("tool", lambda f, o: f)
+fn = _decorator("fn", lambda f, o: f)
 
 
 def _scope(f, opts):
     """f is a generator function: the part before its bare `yield`, then the part after. Rules 9.2.4 and 9.2.5 as in gen_scope."""
-    f = _resolved(f)
-
     @contextlib.contextmanager
     @functools.wraps(f)
     def cm(*a, **k):
@@ -217,7 +211,7 @@ enumerate, len, str, int, any, all, min, max = (builtins.enumerate, builtins.len
                                                 builtins.any, builtins.all, builtins.min, builtins.max)
 sum = rt._sum                       # the built-in, and the result stays in the safe range (R80)
 
-__all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "Secret", "Stream", "Tick", "adapter",
+__all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "S", "Secret", "Settings", "Stream", "Tick", "adapter",
            "attempt", "bearer", "coalesce", "delete", "entries", "every", "fail", "flag", "fn", "get", "ints",
-           "iso_date", "json_int", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "sqrt", "store",
+           "iso_date", "json_int", "note", "pad", "part", "post", "put", "scope", "secret", "service", "sort_by", "sqrt", "store",
            "tool", "unique"]

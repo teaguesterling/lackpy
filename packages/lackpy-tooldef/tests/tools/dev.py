@@ -1,4 +1,5 @@
-from tooldef import (service, bearer, secret, Record, Json, Stream, Path, fn, adapter, scope, setting, part,
+from typing import Annotated
+from tooldef import (service, bearer, secret, Record, Json, Stream, Path, fn, adapter, scope, Settings, S, part,
                      get, post, fail, note, attempt, every, coalesce)
 
 dev = service(
@@ -209,8 +210,11 @@ def ensure_loaded(model: str) -> None:
     fail("load", f"{model} did not report loaded within 180 s")
 
 
+class DeviceSettings(Settings):
+    restore: Annotated[bool, S("device.restore", env="DEVICE_RESTORE")] = False
+
 @scope
-def borrowed(model: str, restore: bool = setting("device.restore", False, env="DEVICE_RESTORE")):
+def borrowed(model: str, device: DeviceSettings):
     """`model` loaded for one job. Say what the device unloaded. With restore, give it back."""
     before = running().running
     ensure_loaded(model)
@@ -220,7 +224,7 @@ def borrowed(model: str, restore: bool = setting("device.restore", False, env="D
     names = ", ".join(gone)
     if len(gone) > 0:
         note(f"the device unloaded {names}")
-    if restore and model not in before:
+    if device.restore and model not in before:
         stop(model)
         for m in gone:
             ensure_loaded(m)

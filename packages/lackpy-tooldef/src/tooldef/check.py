@@ -9,7 +9,8 @@ from lackpy.lang import validate
 
 from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, attempted, body_of, callee, calls_in, effect_of,
                      is_effectful, params_of, parse_type, record_fields, store_call, store_calls_in, store_info,
-                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS)
+                     STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS, settings_fields,
+                     data_names)
 
 # Error kinds that only the runtime makes. A tool may raise one with fail; a service map or an adapter may not use one
 # of these names for something else. `locked` is not here: it is the service's own name.
@@ -18,7 +19,7 @@ RESERVED_ERROR_KINDS = frozenset({"unreachable", "timeout", "protocol", "index",
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
     "style.def-length": "style cap of 12 statements; tools are longer by design",
-    "style.def-signature": "non-constant defaults: setting(...) and Literal defaults are tooldef forms",
+    "style.def-signature": "non-constant defaults: Literal defaults are a tooldef form",
     "style.def-return-mode": "a path that ends in fail() has no return; lackpy cannot see fail ends the path",
     "style.comprehension-multi-for": "a comprehension may have two for clauses",
 }
@@ -147,16 +148,21 @@ class Checker:
             self.diags.append(Diagnostic("import", msg, line, "module"))
         for mod, line, msg in self.defs.toplevel:
             self.diags.append(Diagnostic("toplevel", msg, line, mod))
+        self.check_settings_names()
         for d in self.defs.defs.values():
             self.where = d.name
             if d.name in RESERVED_NAMES:
                 self.add("name", f"{d.name!r} is a Python builtin or a name the generated module uses; choose another name", d.node)
-            if d.kind in ("store", "record") and is_dunder(d.name):
+            if d.kind in ("store", "record", "settings") and is_dunder(d.name):
                 self.add("name", f"{d.name!r}: a dunder name is not allowed", d.node)
             if d.kind == "fn" and d.name.startswith("_"):
                 self.add("name", f"{d.name!r}: a helper name does not start with an underscore (the generated module uses those)", d.node)
             if d.kind in ("tool", "fn", "scope", "op"):
                 self.check_param_meta(d)
+            if d.kind in ("tool", "fn", "scope", "op", "adapter"):
+                self.check_settings_use(d)
+            if d.kind == "settings":
+                self.check_settings_class(d)
             if d.kind in ("service", "adapter"):
                 self.check_error_kinds(d)
             if d.kind == "op":
@@ -169,7 +175,7 @@ class Checker:
                 for n, ty, _v, _m in record_fields(d):
                     if is_dunder(n):
                         self.add("name", f"{d.name}.{n}: a dunder field name is not allowed", d.node)
-                    if ty is None or not safe_type(str(ty), set(self.defs.defs)):
+                    if ty is None or not safe_type(str(ty), data_names(self.defs)):
                         self.add("field-type", f"{d.name}.{n}: the field type is not a data type or a record", d.node)
                 self.check_record_hints(d)
                 self.check_record_defaults(d)
@@ -186,7 +192,7 @@ class Checker:
         if len(call.args) != 2:
             self.add("op-shape", "an op call is get(base, path, ...): two positional arguments", d.node)
             return
-        if not safe_type(ast.unparse(d.node.returns) if d.node.returns is not None else "", set(self.defs.defs)):
+        if not safe_type(ast.unparse(d.node.returns) if d.node.returns is not None else "", data_names(self.defs)):
             self.add("op-type", f"the op return type {ast.unparse(d.node.returns) if d.node.returns is not None else None!r} is not a data type or a record", d.node)
         for e in [*call.args[1:], *(k.value for k in call.keywords)]:
             why = unsafe_op_expr(e, names)
@@ -209,7 +215,11 @@ class Checker:
 
     def check_default_literals(self, d):
         for name, _ty, default, _m in params_of(d.node):
-            if default is None or (isinstance(default, ast.Call) and callee(default) == "setting"):
+            if default is None:
+                continue
+            if isinstance(default, ast.Call) and callee(default) == "setting":
+                self.add("setting", f"{name}: setting(...) is withdrawn (R94); write a class X(Settings) with S(name) fields "
+                         "and take a parameter of that class", d.node)
                 continue
             try:
                 literal_value(default)
@@ -253,7 +263,7 @@ class Checker:
                 self.add("store", "best_effort is True or False", d.node)
             elif i["ty"] is None or i["ty"].kind != "list":
                 self.add("store", f"best_effort is for a list store (it covers append only); {d.name} holds {i['ty']}", d.node)
-        if i["ty"] is None or not safe_type(str(i["ty"]), set(self.defs.defs)):
+        if i["ty"] is None or not safe_type(str(i["ty"]), data_names(self.defs)):
             self.add("store", f"the store type {ast.unparse(call.args[1])!r} is not a data type or a record", d.node)
         if i["per"] is not None and not (self.defs.get(i["per"]) and self.defs.get(i["per"]).kind == "service"):
             self.add("store", f"per={i['per']} must name a service", d.node)
@@ -320,24 +330,70 @@ class Checker:
                 if c not in known:
                     self.add("hint", f"columns names {c!r}, which is not a field of {rec.name}", d.node)
 
-    # -- settings
-    def check_settings(self, d):
-        for name, _ty, default, _m in params_of(d.node):
-            if isinstance(default, ast.Call) and callee(default) == "setting":
-                bad = len(default.args) != 2 or any(k.arg != "env" for k in default.keywords) \
-                    or not isinstance(default.args[0], ast.Constant)
-                for k in default.keywords:
-                    v = k.value.value if isinstance(k.value, ast.Constant) else None
-                    if k.arg == "env" and not (isinstance(v, str) and v[:1].isalpha() and v[:1].isupper()
-                                               and all(c.isupper() or c.isdigit() or c == "_" for c in v)):
-                        bad = True
-                if bad:
-                    self.add("setting", f"{name}: setting(name, default, env=\"UPPER_NAME\"); env is a plain name", d.node)
+    # -- settings (R94)
+    def settings_names(self):
+        return {n for n, d in self.defs.defs.items() if d.kind == "settings"}
+
+    def check_settings_names(self):
+        """Two classes may name one setting only with the same type and default: the surface holds one value for a name."""
+        seen = {}
+        for d in self.defs.of("settings"):
+            self.where = d.name
+            for f in settings_fields(d):
+                if not f["ok"] or f["default"] is None:
+                    continue
+                try:
+                    key = (str(f["ty"]), repr(literal_value(f["default"])))
+                except ValueError:
+                    continue
+                if seen.setdefault(f["name"], (d.name, key))[1] != key:
+                    self.add("setting", f"{d.name}.{f['field']}: the setting {f['name']!r} is also in {seen[f['name']][0]} "
+                             "with another type or default", d.node)
+
+    def check_settings_class(self, d):
+        """`class X(Settings)`: fields `name: Annotated[T, S("dotted.name", env="UPPER")] = literal` (spec 6.3.2)."""
+        for f in settings_fields(d):
+            at = f"{d.name}.{f['field']}"
+            if is_dunder(f["field"]):
+                self.add("name", f"{at}: a dunder field name is not allowed", d.node)
+            if not f["ok"] or not f["name"]:
+                self.add("setting", f"{at}: a settings field is `name: Annotated[T, S(\"setting.name\", env=\"UPPER_NAME\")] = literal`", d.node)
+                continue
+            env = f["env"]
+            if (f["env"] is not None or any(k.arg == "env" for k in f["node"].annotation.slice.elts[1].keywords)) and not (
+                    isinstance(env, str) and env[:1].isalpha() and env[:1].isupper() and all(c.isupper() or c.isdigit() or c == "_" for c in env)):
+                self.add("setting", f"{at}: env is a plain UPPER_NAME written as a string", d.node)
+            if f["ty"] is None or not safe_type(str(f["ty"]), set()):
+                self.add("setting", f"{at}: a setting has a data type (no record, no settings class)", d.node)
+            if f["default"] is None:
+                self.add("setting", f"{at}: a setting has a literal default", d.node)
+            else:
+                try:
+                    literal_value(f["default"])
+                except ValueError:
+                    self.add("setting", f"{at}: a setting default is a literal", d.node)
+
+    def check_settings_use(self, d):
+        """A settings class is a parameter of a tool, helper or scope, with no default, and nothing else (spec 6.3.3, 6.3.7)."""
+        from .ir import type_names
+        sn = self.settings_names()
+        if not sn:
+            return
+        for name, ty, default, _m in params_of(d.node):
+            if ty is not None and ty.kind == "name" and ty.arg in sn:
+                if d.kind not in ("tool", "fn", "scope"):
+                    self.add("setting", f"{name}: an {d.kind} does not take settings; a tool, helper or scope does", d.node)
+                elif default is not None:
+                    self.add("setting", f"{name}: a settings parameter has no default; the surface fills it", d.node)
+            elif ty is not None and type_names(ty) & sn:
+                self.add("setting", f"{name}: a settings class is a parameter type by itself, not part of {ty}", d.node)
+        ret = parse_type(d.node.returns)[0]
+        if ret is not None and type_names(ret) & sn:
+            self.add("setting", "a settings class is not a result type", d.node)
 
     # -- tools, helpers, scopes
     def check_function(self, d):
         fn = d.node
-        self.check_settings(d)
         self.check_default_literals(d)
         if d.kind == "tool":
             self.check_columns(d)
@@ -701,7 +757,7 @@ class Checker:
             return STR if a == "key" else base.arg
         if base.kind == "name":
             d = self.defs.get(base.arg)
-            if d is not None and d.kind == "record":
+            if d is not None and d.kind in ("record", "settings"):
                 for n, ty, _v, _m in record_fields(d):
                     if n == a:
                         return ty
@@ -726,6 +782,9 @@ class Checker:
         if d is not None:
             if d.kind == "record":
                 return Ty("name", name)
+            if d.kind == "settings":
+                self.add("setting", f"{name} is a settings class: the surface builds it, a tool takes it as a parameter", e)
+                return None
             if d.kind in ("op", "fn", "tool", "adapter"):
                 return parse_type(d.node.returns)[0]
             return None

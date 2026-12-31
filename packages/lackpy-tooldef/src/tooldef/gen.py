@@ -105,16 +105,9 @@ def _signature(ir_params, defaults):
         d = defaults.get(p["name"])
         if d is None:
             parts.append(p["name"])
-        elif "setting" in p:
-            parts.append(f"{p['name']}=_UNSET")
         else:
             parts.append(f"{p['name']}={literal_value(dict_to_node(d))!r}")
     return ", ".join(parts)
-
-
-def _prologue(ir_params):
-    return [f"    if {p['name']} is _UNSET:\n        {p['name']} = ctx.setting({p['setting']!r}, {p['default']!r})"
-            for p in ir_params if "setting" in p]
 
 
 def gen_record(d, known):
@@ -167,14 +160,14 @@ def gen_op(d, lower, known):
 
 def gen_fn(d, lower):
     body = _stmts(d["body"], lower)
-    return f"def {d['name']}({_signature(d['params'], d['defaults'])}):\n" + "\n".join(_prologue(d["params"]) + [_unparse_all(body)])
+    return f"def {d['name']}({_signature(d['params'], d['defaults'])}):\n" + _unparse_all(body)
 
 
 def gen_scope(d, lower):
     stmts = _stmts(d["body"], lower)
     i = next(k for k, s in enumerate(stmts) if isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield))     # R76
     pre, post = stmts[:i], stmts[i + 1:]
-    head = f"@contextlib.contextmanager\ndef {d['name']}({_signature(d['params'], d['defaults'])}):\n" + "\n".join(_prologue(d["params"]))
+    head = f"@contextlib.contextmanager\ndef {d['name']}({_signature(d['params'], d['defaults'])}):"
     body = _unparse_all(pre) + "\n    def _after():\n" + _unparse_all(post, "        ") + "\n"
     tail = ("    try:\n        yield\n    except BaseException:\n"
             "        try:\n            _after()\n        except ToolFail:\n            pass\n        raise\n"
@@ -218,7 +211,7 @@ def generate(t):
     kinds = {n: d["kind"] for n, d in defs.items()}
     kinds[t["name"]] = "tool"
     lower = Lower(kinds)
-    parts = [RT, "\n# ---- generated from tool IR: " + t["name"] + " ----\n_UNSET = object()"]
+    parts = [RT, "\n# ---- generated from tool IR: " + t["name"] + " ----"]
     svc = next((d for d in defs.values() if d["kind"] == "service"), None)
     errors, timeout, error_text = {}, 10, None
     if svc:
@@ -227,7 +220,7 @@ def generate(t):
         timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
         error_text = ast.literal_eval(ast.unparse(dict_to_node(kw["error_text"]))) if "error_text" in kw else None
     parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}\n_ERROR_TEXT = {error_text!r}")
-    for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
+    for d in sorted((d for d in defs.values() if d["kind"] in ("record", "settings")), key=lambda d: d["order"]):
         parts.append(gen_record(d, set(defs)))
     for d in defs.values():
         if d["kind"] == "store":
@@ -244,19 +237,25 @@ def generate(t):
         parts.append(f"def {name}(ctx, **_):\n    raise ToolFail('native', 'header-only tool: the body is hand-written per target')")
     else:
         parts.append(f"def {name}({_signature(t['params'], {})}):\n" + _unparse_all(_stmts(t["body"], lower)))
-    spec = [(p["name"], p["required"], p["default"], p.get("setting")) for p in t["params"]]
+    spec = [(p["name"], p["required"], p["default"]) for p in t["params"]]
+    sets = ", ".join(f"{p['name']!r}: ({p['settings']}, {tuple((f['name'], f['setting'], literal_value(dict_to_node(f['default']))) for f in defs[p['settings']]['fields'])!r})"
+                     for p in t["params"] if "settings" in p)
     parts.append(f'''_PARAMS = {spec!r}
+_SETTINGS = {{{sets}}}
 TOOL = {t["name"]!r}
 
 
 def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
     ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, error_text=_ERROR_TEXT, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
     kw = {{}}
-    for pname, required, default, setting in _PARAMS:
+    for pname, required, default in _PARAMS:
         if pname in params:
             kw[pname] = params.pop(pname)
-        elif setting:
-            kw[pname] = ctx.setting(setting, default)
+            if pname in _SETTINGS and isinstance(kw[pname], dict):
+                kw[pname] = _SETTINGS[pname][0](**kw[pname])
+        elif pname in _SETTINGS:
+            cls, fields = _SETTINGS[pname]
+            kw[pname] = cls(**{{f: ctx.setting(n, d) for f, n, d in fields}})
         elif required:
             raise TypeError(f"missing argument {{pname!r}}")
         else:

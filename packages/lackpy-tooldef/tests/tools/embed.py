@@ -1,5 +1,5 @@
-from tooldef import tool, Record, fail, flag, setting
-from llm import embed_op
+from tooldef import tool, Record, fail, flag
+from llm import embed_op, EmbedSettings
 
 class Vectors(Record):
     model: str
@@ -8,11 +8,11 @@ class Vectors(Record):
     vectors: list[list[float]]
 
 @tool(effect="infer")
-def embed(texts: list[str], model: str = setting("embed.model", "nomic-embed-text", env="EMBED_MODEL")) -> Vectors:
+def embed(texts: list[str], cfg: EmbedSettings) -> Vectors:
     """One vector for each text."""
     if len(texts) == 0:
         fail("empty", "no text to embed")
-    r = embed_op(model, texts)
+    r = embed_op(cfg.model, texts)
     if len(r.embeddings) != len(texts):
         fail("protocol", f"asked for {len(texts)} vectors, got {len(r.embeddings)}")
     dims = len(r.embeddings[0])

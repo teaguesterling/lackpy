@@ -2,24 +2,24 @@
 top-level statement that is not one of these (applied to the file and to each sibling it imports):
 
   * `from tooldef import names` and `from typing import names`, and `from sibling import names` (no `*`, no `as`);
-  * `name = service(...)`, `store(...)`, `secret(...)`, `setting(...)` or `bearer(...)`, with value forms only;
-  * `class X(Record)` whose body is a docstring, `pass`, and annotated fields with value forms only;
+  * `name = service(...)`, `store(...)`, `secret(...)` or `bearer(...)`, with value forms only;
+  * `class X(Record)` or `class X(Settings)` (R94) whose body is a docstring, `pass`, and annotated fields with value forms only;
   * a decorated `def` (decorators tool, fn, scope, adapter, `<service>.op`, `<service>.adapter`, with value forms only), whose
     annotations and defaults are value forms. The body is checked by the rest of the checker and does not run at load;
   * a module docstring.
 
 A value form is what a declaration needs and nothing that runs code: a constant, a name, a list, tuple, set or dict of value
 forms, `-` or `not` on a constant, `A | B`, a subscript of list, dict, Literal, Annotated, Stream or Result, and a call of
-setting, secret, bearer, H or P with value forms. No attribute, no other call, no lambda, no comprehension, no f-string.
+S, secret, bearer, H or P with value forms. No attribute, no other call, no lambda, no comprehension, no f-string.
 """
 import ast
 
 TYPE_HEADS = {"list", "dict", "tuple", "Literal", "Annotated", "Stream", "Result"}
-VALUE_CALLS = {"setting", "secret", "bearer", "H", "P"}
-ASSIGN_CALLS = {"service", "store", "secret", "setting", "bearer"}
+VALUE_CALLS = {"S", "secret", "bearer", "H", "P"}
+ASSIGN_CALLS = {"service", "store", "secret", "bearer"}
 DECORATORS = {"tool", "fn", "scope", "adapter"}
 SERVICE_DECORATORS = {"op", "adapter"}
-BASES = {"Record"}
+BASES = {"Record", "Settings"}
 
 
 def _tooldef_names():
@@ -67,7 +67,7 @@ def decorator_form(d):
 
 def check_toplevel(tree):
     """tree -> [(line, message)] for each top-level statement that is not on the closed list."""
-    taken = _tooldef_names() | {"service", "store", "secret", "setting", "bearer", "tool", "fn", "scope", "adapter", "H", "P"}
+    taken = _tooldef_names() | {"service", "store", "secret", "bearer", "tool", "fn", "scope", "adapter", "H", "P", "S", "Settings"}
     out = []
 
     def bad(node, msg):
@@ -90,13 +90,13 @@ def check_toplevel(tree):
             if ok:
                 named(st, st.targets[0].id, "the name")
             else:
-                bad(st, "an assignment other than `name = service|store|secret|setting|bearer(value forms)`")
+                bad(st, "an assignment other than `name = service|store|secret|bearer(value forms)`")
         elif isinstance(st, ast.ClassDef):
             if st.name.startswith("__") and st.name.endswith("__"):
                 bad(st, f"the class {st.name!r} is a dunder name")        # a record may share a tooldef name: it holds no code
             if not (len(st.bases) == 1 and isinstance(st.bases[0], ast.Name) and st.bases[0].id in BASES
                     and not st.keywords and not st.decorator_list):
-                bad(st, f"class {st.name}: a record is `class X(Record)` with no keyword and no decorator")
+                bad(st, f"class {st.name}: a record is `class X(Record)` or `class X(Settings)` with no keyword and no decorator")
             for j, b in enumerate(st.body):
                 if j == 0 and isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant) and isinstance(b.value.value, str):
                     continue
@@ -116,7 +116,7 @@ def check_toplevel(tree):
                     bad(arg, f"def {st.name}: the annotation of {arg.arg!r} is not a type form")
             for d in a.defaults + [x for x in a.kw_defaults if x is not None]:
                 if not value_form(d):
-                    bad(d, f"def {st.name}: a default is not a literal or setting(...)")
+                    bad(d, f"def {st.name}: a default is not a literal")
             if st.returns is not None and not value_form(st.returns):
                 bad(st.returns, f"def {st.name}: the return annotation is not a type form")
         else:

@@ -46,8 +46,9 @@ def test_list_param_and_setting_default():
     r = rec("rerank")
     assert next(p for p in r["params"] if p["name"] == "candidates")["type"] == "list"
     r = rec("load")
-    wait = next(p for p in r["params"] if p["name"] == "wait")
-    assert wait["default"] == 180 and wait["setting"] == "load.timeout"
+    assert [p["name"] for p in r["params"]] == ["model"] and r["requires"] == ["LoadSettings"]      # R94: the settings are not for the person
+    wait = next(f for f in r["settings"]["LoadSettings"] if f["field"] == "wait")
+    assert wait["default"] == 180 and wait["name"] == "load.timeout"
 
 
 def test_meta_min_max_pattern_help_pass_through():

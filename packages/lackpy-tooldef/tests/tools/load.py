@@ -1,4 +1,5 @@
-from tooldef import tool, Record, attempt, fail, note, every, setting, store
+from typing import Annotated
+from tooldef import tool, Record, attempt, fail, note, every, Settings, S, store
 from dev import running, start, unload_candidate, resolve_model, installed_ids
 
 class LoadAnswer(Record):
@@ -12,9 +13,13 @@ class Change(Record):
 
 changes = store("changes", list[Change], default=[])
 
+class LoadSettings(Settings):
+    wait: Annotated[int, S("load.timeout", env="LOAD_TIMEOUT")] = 180
+
 @tool(exit={"no-room": 1})
-def load(model: str, wait: int = setting("load.timeout", 180, env="LOAD_TIMEOUT")) -> LoadAnswer:
+def load(model: str, cfg: LoadSettings) -> LoadAnswer:
     """Load a model and wait until the device serves it."""
+    wait = cfg.wait
     mid = resolve_model(model)
     if mid not in installed_ids():
         fail("not-installed", f"{mid} is not installed on the device")

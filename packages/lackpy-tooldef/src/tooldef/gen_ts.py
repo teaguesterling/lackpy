@@ -455,9 +455,6 @@ def _fn_params(d):
         n, dflt = p["name"], d["defaults"].get(p["name"])
         if dflt is None:
             parts.append(f"{n}⟦: any⟧")
-        elif "setting" in p:
-            parts.append(f"{n}⟦: any⟧ = _UNSET")
-            pro.append(f"  if ({n} === _UNSET) {n} = ctx.setting({_js(p['setting'])}, {_js(p['default'])});")
         else:
             parts.append(f"{n}⟦: any⟧ = {_js(literal_value(dict_to_node(dflt)))}")
     return ", ".join(parts), pro
@@ -565,7 +562,7 @@ def _generate(t):
         raise ValueError(f"{t.get('name')}: generate_ts() needs a tool whose check passed; check said {t.get('check')!r}")
     defs = t["defs"]
     _check_names(t, defs)
-    known = {n for n, d in defs.items() if d["kind"] == "record"}
+    known = {n for n, d in defs.items() if d["kind"] in ("record", "settings")}
     kinds = {n: d["kind"] for n, d in defs.items()}
     kinds[t["name"]] = "tool"
     name = t["name"]
@@ -582,7 +579,7 @@ def _generate(t):
              'import * as rt from "./rt.js";\n\nexport const ToolFail = rt.ToolFail;\n⟦export type ToolFail = rt.ToolFail;⟧\n'
              f"const _UNSET⟦: any⟧ = Symbol(\"unset\");\nconst _ERRORS⟦: Record<number, string>⟧ = {{{', '.join(f'{k}: {_js(v)}' for k, v in errors.items())}}};\n"
              f"const _TIMEOUT = {timeout};\nconst _ERROR_TEXT⟦: string | null⟧ = {_js(error_text) if error_text is not None else 'null'};"]
-    for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
+    for d in sorted((d for d in defs.values() if d["kind"] in ("record", "settings")), key=lambda d: d["order"]):
         code, decl = gen_record(d, known)
         parts.append(code)
         dts.append(decl)
@@ -603,7 +600,10 @@ def _generate(t):
     pfields = []
     for p in t["params"]:
         ty = _ty(p["type"], known)[0] if p.get("type") else "any"
-        pfields.append(f"  {p['name']}{'' if p['required'] and 'setting' not in p else '?'}: {ty};")
+        if "settings" in p:                                  # R94: a value for the class may be given; the surface fills it otherwise
+            pfields.append(f"  {p['name']}?: {ty}Init;")
+        else:
+            pfields.append(f"  {p['name']}{'' if p['required'] else '?'}: {ty};")
     iface = "export interface Params {\n" + "\n".join(pfields) + "\n}"
     parts.append(f"⟦{iface}⟧")
     dts.append(iface)
@@ -628,8 +628,11 @@ def _generate(t):
                      f"(ctx, ...kw)) _items.push(_x); return _items; }})()")
     else:
         call_tool = f"(({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw)"
-    spec = [[p["name"], p["required"], p["default"], p.get("setting")] for p in t["params"]]
-    parts.append(f'''const _PARAMS⟦: [string, boolean, unknown, string | null][]⟧ = {_js(spec)};
+    spec = [[p["name"], p["required"], p["default"]] for p in t["params"]]
+    sets = ", ".join(f"{p['name']}: [{p['settings']}, {_js([[f['name'], f['setting'], literal_value(dict_to_node(f['default']))] for f in defs[p['settings']]['fields']])}]"
+                     for p in t["params"] if "settings" in p)
+    parts.append(f'''const _PARAMS⟦: [string, boolean, unknown][]⟧ = {_js(spec)};
+const _SETTINGS⟦: Record<string, [(kw: any) => any, [string, string, unknown][]]>⟧ = {{{sets}}};
 export const TOOL = {_js(name)};
 
 ⟦export interface RunOpts extends rt.RunOptions {{
@@ -640,12 +643,14 @@ export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, op
   const ctx = new rt.Ctx(svc, adapters, opts, _ERRORS, _TIMEOUT, _ERROR_TEXT);
   const given⟦: Record<string, any>⟧ = {{ ...opts.params }};
   const kw⟦: any[]⟧ = [];
-  for (const [pname, required, dflt, setting] of _PARAMS) {{
+  for (const [pname, required, dflt] of _PARAMS) {{
     if (Object.prototype.hasOwnProperty.call(given, pname)) {{
-      kw.push(given[pname]);
+      kw.push(Object.prototype.hasOwnProperty.call(_SETTINGS, pname) ? _SETTINGS[pname][0](given[pname]) : given[pname]);
       delete given[pname];
-    }} else if (setting) kw.push(ctx.setting(setting, dflt));
-    else if (required) throw new TypeError(`missing argument ${{pname}}`);
+    }} else if (Object.prototype.hasOwnProperty.call(_SETTINGS, pname)) {{
+      const [mk, fields] = _SETTINGS[pname];
+      kw.push(mk(Object.fromEntries(fields.map(([f, n, d]) => [f, ctx.setting(n, d)]))));
+    }} else if (required) throw new TypeError(`missing argument ${{pname}}`);
     else kw.push(dflt);
   }}
   if (Object.keys(given).length) throw new TypeError(`unknown arguments ${{Object.keys(given).sort().join(", ")}}`);

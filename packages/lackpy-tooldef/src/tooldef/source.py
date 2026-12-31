@@ -7,7 +7,7 @@ from .toplevel import check_toplevel
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
                  "iso_date", "enumerate", "entries", "coalesce", "json_int", "sqrt"}
 STMT_FUNCS = {"fail", "flag", "note"}          # statement-level forms
-SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
+SPECIAL = {"attempt", "every", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
 # keys of Annotated[T, P(...)] on a parameter. "name" is checked as an identifier; setting, default, required are not hints.
 PARAM_META = frozenset({"help", "pattern", "min", "max", "label", "unit", "name"})
@@ -73,7 +73,8 @@ def _add(defs, tree, modname, load_sibling):
         elif isinstance(st, ast.Import):
             defs.problems.append((st.lineno, "import of a module: only 'from tooldef import' and sibling tool files are allowed"))
         elif isinstance(st, ast.ClassDef):
-            defs.defs[st.name] = Def("record", st.name, st, {}, modname)
+            is_settings = any(isinstance(b, ast.Name) and b.id == "Settings" for b in st.bases)       # R94
+            defs.defs[st.name] = Def("settings" if is_settings else "record", st.name, st, {}, modname)
         elif isinstance(st, ast.FunctionDef):
             kind, opts = "plain", {}
             for d in st.decorator_list:
@@ -188,6 +189,34 @@ def record_fields(rec):
     return out
 
 
+def settings_fields(d):
+    """settings Def -> [dict(field, ty, default node or None, name, env, ok)] for `f: Annotated[T, S(name, env=)] = default` (R94).
+    `ok` is False for a field that does not have that form; the checker says why."""
+    out = []
+    for st in d.node.body:
+        if not isinstance(st, ast.AnnAssign) or not isinstance(st.target, ast.Name):
+            continue
+        a, name, env, ok = st.annotation, None, None, False
+        if isinstance(a, ast.Subscript) and getattr(a.value, "id", "") == "Annotated" and isinstance(a.slice, ast.Tuple) \
+                and len(a.slice.elts) == 2 and isinstance(a.slice.elts[1], ast.Call) and callee(a.slice.elts[1]) == "S":
+            c = a.slice.elts[1]
+            kw = {k.arg: k.value for k in c.keywords}
+            nm = c.args[0] if len(c.args) == 1 else None
+            name = nm.value if isinstance(nm, ast.Constant) and isinstance(nm.value, str) else None
+            env = kw["env"].value if isinstance(kw.get("env"), ast.Constant) else None
+            ok = name is not None and set(kw) <= {"env"} and len(c.args) == 1
+            ty = parse_type(a.slice.elts[0])[0]
+        else:
+            ty = parse_type(a)[0]
+        out.append({"field": st.target.id, "ty": ty, "default": st.value, "name": name, "env": env, "ok": ok, "node": st})
+    return out
+
+
+def data_names(defs):
+    """The names a data type may use: every definition except a settings class, which is a parameter and nothing else (R94)."""
+    return {n for n, d in defs.defs.items() if d.kind != "settings"}
+
+
 def callee(call):
     """name of a plain call target: f(...) -> 'f'; x.m(...) -> None."""
     return call.func.id if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) else None
@@ -286,7 +315,7 @@ def unsafe_op_expr(node, names):
 # ---- names a generated module already uses: a definition may not take one ----------------------------------------
 def _rt_names():
     import builtins
-    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "TOOL", "run", "ctx"}
+    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "_SETTINGS", "TOOL", "run", "ctx"}
     for st in ast.parse(pathlib.Path(__file__).with_name("rt.py").read_text()).body:
         if isinstance(st, (ast.FunctionDef, ast.ClassDef)):
             out.add(st.name)

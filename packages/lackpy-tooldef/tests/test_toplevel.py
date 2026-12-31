@@ -4,17 +4,19 @@ from tooldef import direct
 from tooldef.check import check
 from tooldef.source import load_source
 
-OK = '''from tooldef import tool, service, Record, store, setting, get
+OK = '''from tooldef import tool, service, Record, Settings, S, store, get
 from typing import Annotated
 svc = service("svc", bases={"a": "{addr}"}, config={"addr": str}, errors={404: "gone"}, timeout=10)
 class Out(Record):
     n: int = 0
     tags: list[str] = []
+class Cfg(Settings):
+    w: Annotated[int, S("t.w", env="T_W")] = 3
 @svc.op(effect="read")
 def read(k: str) -> Out:
     return get("a", f"/r/{k}")
 @tool(effect="read")
-def t(k: str, w: int = setting("t.w", 3)) -> Out:
+def t(k: str, cfg: Cfg) -> Out:
     """One read."""
     return read(k)
 '''
@@ -38,9 +40,9 @@ def test_a_file_of_declarations_has_no_toplevel_diagnostic():
     "x: int = 1\n",
     "a = b = service('s')\n",
     "x = service(**{})\n",
-    "x = setting(f'{1}')\n",
-    "x = setting(lambda: 1)\n",
-    "x = setting(svc.timeout)\n",
+    "x = secret(f'{1}')\n",
+    "x = secret(lambda: 1)\n",
+    "x = secret(svc.timeout)\n",
     "from tooldef import *\n",
     "from tooldef import tool as secret\n",
     "from . import x\n",
