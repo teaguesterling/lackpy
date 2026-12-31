@@ -1,0 +1,21 @@
+{
+ "name": "adapter-cause-a-byte-order-mark-is-not-trimmed",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "raises": "\ufeffa\ufeff"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter is_role failed: \ufffda\ufffd"
+  },
+  "log": []
+ }
+}

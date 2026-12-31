@@ -1,0 +1,21 @@
+{
+ "name": "adapter-cause-a-next-line-is-not-trimmed",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "raises": "\u0085a\u0085"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter is_role failed: \ufffda\ufffd"
+  },
+  "log": []
+ }
+}

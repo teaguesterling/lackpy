@@ -378,7 +378,7 @@ class Bound:
 
 # ---- adapters (R95) ------------------------------------------------------------------------------
 def _first_line(text):
-    return str(text).strip().split("\n")[0][:200]       # the line ends at U+000A only (3.3.2.2); Python counts code points
+    return str(text).strip("\t\n\x0b\x0c\r ").split("\n")[0][:200]       # trim U+0009 to U+000D and U+0020 only, then the line ends at U+000A only (3.3.2.2, R107); code points
 
 
 def adapter_fail(name, declared, e):

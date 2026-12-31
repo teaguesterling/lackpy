@@ -1,0 +1,21 @@
+{
+ "name": "adapter-cause-trims-u0009-to-u000d-and-space",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "raises": "\t\u000b\f\r \na \t\u000b\f\r \n"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter is_role failed: a"
+  },
+  "log": []
+ }
+}
