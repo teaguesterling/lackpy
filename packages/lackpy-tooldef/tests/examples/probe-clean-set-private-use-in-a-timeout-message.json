@@ -1,0 +1,31 @@
+{
+ "name": "probe-clean-set-private-use-in-a-timeout-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "error": "timeout",
+     "message": "a\ue000b\uf8ffb\udb80\udc00b\udbbf\udffdb\udbc0\udc00b\udbff\udffdb"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout",
+   "message": "a\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}

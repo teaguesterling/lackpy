@@ -147,3 +147,10 @@ def test_describe_lists_each_settings_class_and_what_each_tool_requires(path):
     assert d["settings"] == {"Tts": [
         {"field": "voice", "name": "tts.voice", "type": "str", "default": "F1", "env": "TTT_VOICE"},
         {"field": "language", "name": "tts.language", "type": "str", "default": "en", "env": None}]}
+
+
+def test_annotated_without_s_in_a_settings_field_is_a_checker_problem_not_a_crash():
+    """F1: `Annotated[str]` has no S(...). The checker reports it; the loader does not raise AttributeError."""
+    src = HEAD + "class Bad(Settings):\n    voice: Annotated[str] = \"F1\"\n" + USE
+    diags = check(load_source(src))
+    assert any("Bad" in d.message or "voice" in d.message for d in diags), [d.message for d in diags]

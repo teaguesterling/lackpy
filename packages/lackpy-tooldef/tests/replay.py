@@ -169,12 +169,17 @@ def replay(ex, m=None, direct=False):
     return out
 
 
+def whole(x):
+    """An int, or a float with no fraction part: a whole number (F3)."""
+    return isinstance(x, int) or (isinstance(x, float) and x.is_integer())
+
+
 def same(a, b, rel=1e-9):
     """Equal as JSON, except that a float compares with a relative tolerance (R85.7). Two whole numbers always compare with ==
-    (R101): the tolerance never hides a difference between two ints, whatever their size."""
+    (R101, F3), also when one is a whole float: the tolerance never hides a difference between two whole numbers, whatever their size."""
     if isinstance(a, bool) or isinstance(b, bool):
         return a is b
-    if isinstance(a, int) and isinstance(b, int):
+    if whole(a) and whole(b):
         return a == b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return a == b or abs(a - b) <= rel * max(abs(a), abs(b))

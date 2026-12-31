@@ -1,0 +1,31 @@
+{
+ "name": "probe-clean-set-noncharacters-in-a-timeout-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "error": "timeout",
+     "message": "a\ufdd0b\ufdefb\ufffeb\uffffb\ud83f\udffeb\ud83f\udfffb\udbff\udffeb\udbff\udfffb"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout",
+   "message": "a\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}

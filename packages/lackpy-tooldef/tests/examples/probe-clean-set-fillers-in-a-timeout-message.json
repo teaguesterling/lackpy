@@ -1,0 +1,31 @@
+{
+ "name": "probe-clean-set-fillers-in-a-timeout-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "error": "timeout",
+     "message": "a\u034fb\u115fb\u1160b\u3164b\ufe0fb"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout",
+   "message": "a\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}

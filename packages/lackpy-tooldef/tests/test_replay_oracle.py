@@ -24,3 +24,13 @@ def test_a_recorded_result_that_is_off_by_one_goes_red():
     bad = copy.deepcopy(ex)
     bad["expect"]["json"]["context_length"] = MAX - 1
     assert check(bad, replay(bad)) != []
+
+
+@pytest.mark.parametrize("a,b", [(float(2**60), 2**60 + 1), (2**60 + 1, float(2**60)), (float(2**53), 2**53 + 1), (float(2**60), float(2**60 + 2**8))])
+def test_a_whole_float_and_an_int_that_differ_are_not_the_same(a, b):
+    """F3: two whole numbers compare with ==, also when one is a whole float (the Python meaning: exact)."""
+    assert not same(a, b)
+
+
+def test_a_whole_float_that_equals_the_int_is_the_same():
+    assert same(float(2**60), 2**60) and same(3, 3.0) and same(3.0, 3)

@@ -304,10 +304,11 @@ export function entries(d: Record<string, any>): Entry[] {
   return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
 
-/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
- *  bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+/** R98 F7, R104, R105: text that a service sent is untrusted. At most 500 code points; each code point of the clean set (spec 3.3.2.1:
+ *  controls, line and paragraph separators, surrogates, private use, noncharacters, format characters, fillers) is replaced by U+FFFD.
+ *  The cut counts code points, as Python does, not UTF-16 units. The set is a fixed list of ranges, not a Unicode category. */
 export function untrustedText(s: string): string {
-  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]/g, "\ufffd");
+  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890-\u0891\u08e2\u115f-\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ud800-\uf8ff\ufdd0-\ufdef\ufe0f\ufeff\ufff9-\ufffb\ufffe-\uffff\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{1fffe}-\u{1ffff}\u{2fffe}-\u{2ffff}\u{3fffe}-\u{3ffff}\u{4fffe}-\u{4ffff}\u{5fffe}-\u{5ffff}\u{6fffe}-\u{6ffff}\u{7fffe}-\u{7ffff}\u{8fffe}-\u{8ffff}\u{9fffe}-\u{9ffff}\u{afffe}-\u{affff}\u{bfffe}-\u{bffff}\u{cfffe}-\u{cffff}\u{dfffe}-\u{dffff}\u{e0001}\u{e0020}-\u{e007f}\u{efffe}-\u{10ffff}]/gu, "\ufffd");
 }
 
 export function json_int(v: any): number | null {      // R85.6
@@ -510,7 +511,7 @@ export class Bound {
       return await fn(this.binding);
     } catch (e) {
       if (e instanceof ToolFail) throw e;
-      if (e instanceof StoreError) throw new ToolFail(e.tooldefKind, `${this.decl.name}: ${e.message}`);
+      if (e instanceof StoreError) throw new ToolFail(e.tooldefKind, untrustedText(`${this.decl.name}: ${e.message}`));
       throw e;
     }
   }
@@ -537,9 +538,9 @@ const firstLine = (t: unknown): string => String(t ?? "").trim().split("\n")[0].
 export function adapterFail(name: string, declared: string[], e: unknown): ToolFail {
   if (e instanceof ToolFail) {
     return declared.includes(e.kind) ? e
-      : new ToolFail("adapter", `adapter ${name} failed with the undeclared kind '${e.kind}': ${firstLine(e.message)}`);
+      : new ToolFail("adapter", untrustedText(`adapter ${name} failed with the undeclared kind '${e.kind}': ${firstLine(e.message)}`));
   }
-  return new ToolFail("adapter", `adapter ${name} failed: ${firstLine(e instanceof Error ? e.message : e)}`);
+  return new ToolFail("adapter", untrustedText(`adapter ${name} failed: ${firstLine(e instanceof Error ? e.message : e)}`));
 }
 
 export type AdapterSpec = Record<string, [string[], boolean]>;      // adapter name -> [declared error kinds, is a scope]
@@ -640,7 +641,7 @@ export class Ctx {
       const keys = typeof o.unwrap === "string" ? [o.unwrap] : o.unwrap;
       const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && has(body, k));
       if (hit !== undefined) body = body[hit];
-      else if (!o.unwrap_optional) throw new ToolFail("protocol", `${path}: none of ${repr(keys)} in the reply`);
+      else if (!o.unwrap_optional) throw new ToolFail("protocol", untrustedText(`${path}: none of ${repr(keys)} in the reply`));
     }
     return decode(returns, body, path);
   }
