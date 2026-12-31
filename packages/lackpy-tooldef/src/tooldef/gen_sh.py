@@ -427,9 +427,14 @@ class Gen:
                 f'(if [.. | (strings, (objects | keys[]))] | any(contains("\\u001f")) then error("a string holds the field separator U+001F") else . end) | '
                 f'{un} | {self.jq_dec(ty)} as $v | ["ok", {", ".join(e for _s, _k, _p, e in lv) or "empty"}]) '
                 f'catch ["err", ((if type == "string" then . else tojson end) | clean)] | .[] | (., "\\u001f")')
+        # name() runs the jq step, opens the reader, runs name_r and closes the reader, so no return of name_r leaves a descriptor open
         L = [f'{name}() {{   # decode TD_BODY as {ty[0]}; TD_WHERE names the path',
              f'  TD_O=$(printf \'%s\' "$TD_BODY" | jq -sj --arg w "$TD_WHERE" "$TD_CLEAN"{sq(prog)} 2>/dev/null) || {{ tooldef_fail protocol "$TD_WHERE: the reply is not JSON"; return 1; }}',
-             '  td_next; if [ "$TD_ITEM" != ok ]; then td_next;' + (' case $TD_ITEM in "$TD_VAL"*) td_hard value "${TD_ITEM#"$TD_VAL"}"; return 1 ;; esac;' if self.caller else '')
+             '  td_open || return 1',
+             f'  {name}_r; td_rc=$?; td_close; return $td_rc',
+             '}',
+             f'{name}_r() {{',
+             '  td_get; if [ "$TD_ITEM" != ok ]; then td_get;' + (' case $TD_ITEM in "$TD_VAL"*) td_hard value "${TD_ITEM#"$TD_VAL"}"; return 1 ;; esac;' if self.caller else '')
              + ' tooldef_fail protocol "$TD_ITEM"; return 1; fi']
         for s, kd, pr, _e in lv:
             nm = base + s
@@ -437,10 +442,10 @@ class Gen:
                    "bool": 'td_isbool "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad bool"; return 1; }',
                    "flag": 'td_isbool "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad flag"; return 1; }'}.get(pr, ":")
             if kd == "s":
-                L.append(f'  td_next; {chk}; {nm}=$TD_ITEM')
+                L.append(f'  td_get; {chk}; {nm}=$TD_ITEM')
             else:
-                L.append(f'  td_next; td_isint "$TD_ITEM" || {{ tooldef_fail protocol "$TD_WHERE: bad count"; return 1; }}; td_c=$TD_ITEM; {nm}=(); td_k=0')
-                L.append(f'  while [ $td_k -lt $td_c ]; do td_next; {chk}; {nm}[$td_k]=$TD_ITEM; td_k=$((td_k+1)); done')
+                L.append(f'  td_get; td_isint "$TD_ITEM" || {{ tooldef_fail protocol "$TD_WHERE: bad count"; return 1; }}; td_c=$TD_ITEM; {nm}=(); td_k=0')
+                L.append(f'  while [ $td_k -lt $td_c ]; do td_get; {chk}; {nm}[$td_k]=$TD_ITEM; td_k=$((td_k+1)); done')
         L.append("  return 0\n}")
         self.decs.append("\n".join(L))
         return name

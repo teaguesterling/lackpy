@@ -52,6 +52,35 @@ td_next() {                  # the next item of TD_O -> TD_ITEM. read stops at t
   IFS= read -r -d "$TD_US" TD_ITEM <<< "$TD_O" || TD_ITEM=$TD_O      # no U+001F left: the rest is the item (the here-string adds a newline to what read gives)
   TD_O=${TD_O:$((${#TD_ITEM}+1))}
 }
+# A list reader: td_open puts TD_O on a free descriptor (3 to 6, 8 or 9), td_get reads one item from it, td_close frees it. Each read is linear in
+# the item; td_next copied the rest of TD_O every time. The descriptor number is a literal in each exec (no eval, and bash 3.2 has no {fd}), and one
+# digit, because zsh 5.9 reads "exec 61<<<x" as the command 61. Descriptor 7 belongs to the stream reader. A descriptor that is already open (the
+# caller's, or the reader of an open list) is skipped; td_close frees the newest one that td_open took.
+TD_FD=; TD_FDS=
+td_open() {                  # TD_O -> a reader on a free descriptor in TD_FD; TD_O is emptied
+  TD_FD=
+  for td_of in 3 4 5 6 8 9; do
+    if ! { true <&"$td_of"; } 2>/dev/null; then TD_FD=$td_of; break; fi
+  done
+  case $TD_FD in
+    3) exec 3<<<"$TD_O" ;; 4) exec 4<<<"$TD_O" ;; 5) exec 5<<<"$TD_O" ;; 6) exec 6<<<"$TD_O" ;; 8) exec 8<<<"$TD_O" ;; 9) exec 9<<<"$TD_O" ;;
+    *) TD_O=; TD_FD=${TD_FDS##* }; td_hard value "no free descriptor for a list"; return 1 ;;      # the open lists stay as they were
+  esac
+  TD_O=; TD_FDS="$TD_FDS $TD_FD"
+}
+td_get() {                   # the next item -> TD_ITEM. Fails only when nothing was left. A last item with no separator is the rest of the text.
+  IFS= read -r -d "$TD_US" TD_ITEM <&"$TD_FD" && return 0
+  TD_ITEM=${TD_ITEM%$'\n'}                  # the here-string adds a newline to what read gives at the end
+  [ -n "$TD_ITEM" ]
+}
+td_close() {                 # free the newest reader; TD_FD goes back to the reader below it
+  td_of=${TD_FDS##* }
+  case $td_of in
+    3) exec 3<&- ;; 4) exec 4<&- ;; 5) exec 5<&- ;; 6) exec 6<&- ;; 8) exec 8<&- ;; 9) exec 9<&- ;;
+  esac
+  TD_FDS=${TD_FDS% *}; TD_FD=${TD_FDS##* }
+  return 0
+}
 td_nous() { case $1 in *"$TD_US"*) tooldef_fail protocol "a string holds the field separator U+001F"; return 1 ;; esac; }       # 14.3.9
 td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8)
   case $1 in ''|-|*[!0-9-]*|?*-*) return 1 ;; esac
@@ -104,8 +133,10 @@ td_split() {                 # text sep -> TD_L; split of the empty text is one 
   if [ -z "$1" ]; then TD_L=(""); return 0; fi
   td_nous "$1$2" || return 1
   td_jr "$1$TD_US$2" '$s | split("\u001f") as $p | $p[0] | split($p[1]) | map(. + "\u001f") | join("") | (., "\u001f")' || return 1
-  TD_O=$TD_R; TD_L=(); local_n=0
-  while [ -n "$TD_O" ]; do td_next; TD_L[$local_n]=$TD_ITEM; local_n=$((local_n+1)); done
+  TD_O=$TD_R; TD_L=(); td_sk=0
+  td_open || return 1
+  while td_get; do TD_L[$td_sk]=$TD_ITEM; td_sk=$((td_sk+1)); done
+  td_close
 }
 td_pad() {                   # text width -> TD_R; the text goes in on stdin, the width is a number in the safe range
   td_jr "$1" --arg w "$2" '$s as $t | (if ($t|startswith("-")) then "-" + ($t[1:] | ("0" * (($w|tonumber) - 1 - length)) + .) else ("0" * (($w|tonumber) - ($t|length))) + $t end) | (., "\u001f")'
