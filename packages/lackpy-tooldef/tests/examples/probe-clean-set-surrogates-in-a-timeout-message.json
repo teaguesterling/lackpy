@@ -1,0 +1,31 @@
+{
+ "name": "probe-clean-set-surrogates-in-a-timeout-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "error": "timeout",
+     "message": "a\ud800b\udbffb\udc00b\udfffb"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout",
+   "message": "a\ufffdb\ufffdb\ufffdb\ufffdb"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}
