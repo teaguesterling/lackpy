@@ -62,10 +62,13 @@ class MemStore {
 function adapter(spec, log) {
   if (spec.scope) {
     return () => {
+      if (spec.enter_raises) throw new Error(spec.enter_raises);
       log.push("lock");
-      return () => { log.push("unlock"); };
+      return () => { log.push("unlock"); if (spec.exit_raises) throw new Error(spec.exit_raises); };
     };
   }
+  if (spec.fails) return () => { throw new rt.ToolFail(spec.fails.kind, spec.fails.message); };
+  if (spec.raises) return () => { throw new Error(spec.raises); };
   if ("returns" in spec) return () => dec(spec.returns);
   return (...a) => dec(spec.by_arg[String(a[0])] ?? spec.default);
 }

@@ -315,7 +315,7 @@ def unsafe_op_expr(node, names):
 # ---- names a generated module already uses: a definition may not take one ----------------------------------------
 def _rt_names():
     import builtins
-    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "_SETTINGS", "TOOL", "run", "ctx"}
+    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "_SETTINGS", "_ADAPTERS", "TOOL", "run", "ctx"}
     for st in ast.parse(pathlib.Path(__file__).with_name("rt.py").read_text()).body:
         if isinstance(st, (ast.FunctionDef, ast.ClassDef)):
             out.add(st.name)

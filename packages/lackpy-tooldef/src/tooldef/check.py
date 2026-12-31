@@ -12,9 +12,9 @@ from .source import (Defs, Ty, TOOLDEF_NAMES, EFFECT_ORDER, attempted, body_of, 
                      STORE_OPS, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, PARAM_META, FREE_BUILTINS, settings_fields,
                      data_names)
 
-# Error kinds that only the runtime makes. A tool may raise one with fail; a service map or an adapter may not use one
+# Error kinds that only the runtime makes (spec 8.5.2). A tool may raise one with fail; a service map or an adapter may not use one
 # of these names for something else. `locked` is not here: it is the service's own name.
-RESERVED_ERROR_KINDS = frozenset({"unreachable", "timeout", "protocol", "index", "value", "store", "sealed", "conflict", "offline"})
+RESERVED_ERROR_KINDS = frozenset({"http", "unreachable", "timeout", "protocol", "adapter", "store", "sealed", "conflict", "offline", "index", "value"})   # spec 8.5.2
 
 # lackpy rules tooldef waives, with the reason .
 WAIVED = {
@@ -487,6 +487,9 @@ class Checker:
         a = n.args[0] if n.args else None
         d = self.defs.get(a.id) if isinstance(a, ast.Name) else None
         if d is not None and d.kind in ("op", "fn", "tool", "adapter") and not any(k.arg is None for k in n.keywords):
+            if (parse_type(d.node.returns)[0] or Ty("none")).kind == "stream":      # R95, spec 8.3.7
+                self.add("attempt-stream", f"attempt on {a.id}, whose result is Stream[T]: the body of a stream runs when it is read, "
+                         "so attempt would catch nothing; a failure arrives at the for that reads it", n)
             return
         if isinstance(a, ast.Call) and not n.args[1:] and not n.keywords:
             args = [ast.unparse(x) for x in a.args] + [f"{k.arg}={ast.unparse(k.value)}" for k in a.keywords]

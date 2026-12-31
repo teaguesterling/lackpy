@@ -87,10 +87,11 @@ scope = _decorator("scope", _scope)
 
 def _adapter(f, opts):
     name = f.__name__
+    spec = (frozenset(opts.get("errors") or ()), bool(opts.get("scope")))
 
     @functools.wraps(f)
     def call(*a, **k):
-        return getattr(current().adapters, name)(*a, **k)
+        return current().adapter(name, spec)(*a, **k)         # R95: guarded
     return call
 
 

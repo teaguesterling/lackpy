@@ -45,7 +45,7 @@ class Lower(ast.NodeTransformer):
             if kind in ("op", "fn", "tool", "scope"):
                 node.args = [_name("ctx")] + node.args
             elif kind == "adapter":
-                node.func = _ctx_attr("adapters", f.id)
+                node.func = _call(_ctx_attr("adapter"), [ast.Constant(f.id)])          # R95: ctx.adapter("name") is the guarded call
             elif f.id == "sum":
                 node.func = _name("_sum")
             elif f.id == "every":
@@ -53,7 +53,7 @@ class Lower(ast.NodeTransformer):
             elif f.id == "attempt":                          # R75: attempt(f, a) -> attempt(f, ctx, a); an adapter hangs on ctx
                 f0 = node.args[0]
                 if self.kinds.get(f0.id) == "adapter":
-                    node.args[0] = _ctx_attr("adapters", f0.id)
+                    node.args[0] = _call(_ctx_attr("adapter"), [ast.Constant(f0.id)])
                 else:
                     node.args.insert(1, _name("ctx"))
         return node
@@ -219,7 +219,8 @@ def generate(t):
         errors = ast.literal_eval(ast.unparse(dict_to_node(kw["errors"]))) if "errors" in kw else {}
         timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
         error_text = ast.literal_eval(ast.unparse(dict_to_node(kw["error_text"]))) if "error_text" in kw else None
-    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}\n_ERROR_TEXT = {error_text!r}")
+    adapters = {n: (tuple(sorted(d["opts"].get("errors") or ())), bool(d["opts"].get("scope"))) for n, d in defs.items() if d["kind"] == "adapter"}
+    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}\n_ERROR_TEXT = {error_text!r}\n_ADAPTERS = {adapters!r}")
     for d in sorted((d for d in defs.values() if d["kind"] in ("record", "settings")), key=lambda d: d["order"]):
         parts.append(gen_record(d, set(defs)))
     for d in defs.values():
@@ -246,7 +247,7 @@ TOOL = {t["name"]!r}
 
 
 def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
-    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, error_text=_ERROR_TEXT, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
+    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, error_text=_ERROR_TEXT, adapter_spec=_ADAPTERS, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
     kw = {{}}
     for pname, required, default in _PARAMS:
         if pname in params:

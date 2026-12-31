@@ -178,12 +178,15 @@ export declare class Bound {
     set(value: any): Promise<void>;
     append(item: any): Promise<void>;
 }
+export declare function adapterFail(name: string, declared: string[], e: unknown): ToolFail;
+export type AdapterSpec = Record<string, [string[], boolean]>;
 export declare class Ctx {
     svc: Svc;
     adapters: any;
     errors: Record<number, string>;
     timeout: number;
     errorText: string | null;
+    adapterSpec: AdapterSpec;
     flags: Flag[];
     notes: string[];
     settings: Record<string, unknown>;
@@ -191,7 +194,10 @@ export declare class Ctx {
     sleep: (s: number) => void | Promise<void>;
     stores: StoreBinding | null | undefined;
     today: string | null;
-    constructor(svc: Svc, adapters: any, opts: RunOptions, errors: Record<number, string>, timeout: number, errorText?: string | null);
+    constructor(svc: Svc, adapters: any, opts: RunOptions, errors: Record<number, string>, timeout: number, errorText?: string | null, adapterSpec?: AdapterSpec);
+    /** The call of one adapter, guarded (R95). A scope adapter gives back its release function, guarded as a scope: a failure after a body
+     * that gave a result is kept as a flag, and dropped after a body that failed (rule 9.2.4). */
+    adapter(name: string): (...a: any[]) => Promise<any>;
     iso_date(daysAgo?: number): string;
     flag(kind: string, message: string): void;
     note(text: string): void;

@@ -324,14 +324,65 @@ class Bound:
                 self.note(f"{self.decl.name}: append failed ({e.kind}), the tool continues: {e.message}")
 
 
+# ---- adapters (R95) ------------------------------------------------------------------------------
+def _first_line(text):
+    lines = str(text).strip().splitlines()
+    return lines[0][:200] if lines else ""
+
+
+def adapter_fail(name, declared, e):
+    """What an adapter's failure becomes: a declared kind stays; an undeclared kind and any other exception are the kind `adapter`."""
+    if isinstance(e, ToolFail):
+        if e.kind in declared:
+            return e
+        return ToolFail("adapter", f"adapter {name} failed with the undeclared kind {e.kind!r}: {_first_line(e.message)}")
+    return ToolFail("adapter", f"adapter {name} failed: {_first_line(e)}")
+
+
+class _GuardedScope:
+    """A scope adapter. A failure before the body ends the call. A failure after a body that gave a result is kept as a flag; after a
+    body that failed it is dropped, as for a @scope (rule 9.2.4)."""
+    def __init__(self, ctx, name, declared, cm):
+        self.ctx, self.name, self.declared, self.cm = ctx, name, declared, cm
+
+    def __enter__(self):
+        try:
+            return self.cm.__enter__()
+        except Exception as e:
+            raise adapter_fail(self.name, self.declared, e) from e
+
+    def __exit__(self, et, ev, tb):
+        try:
+            return self.cm.__exit__(et, ev, tb)
+        except Exception as e:
+            if et is None:
+                f = adapter_fail(self.name, self.declared, e)
+                self.ctx.flag(f.kind, f.message)
+            return False
+
+
 # ---- context -------------------------------------------------------------------------------------
 class Ctx:
     def __init__(self, svc, adapters=None, settings=None, errors=None, timeout=10, clock=time.monotonic, sleep=time.sleep,
-                 stores=None, error_text=None):
+                 stores=None, error_text=None, adapter_spec=None):
         self.error_text = error_text
+        self.adapter_spec = adapter_spec or {}               # adapter name -> (declared error kinds, is a scope)
         self.svc, self.adapters, self.settings, self.stores = svc, adapters, settings or {}, stores
         self.errors, self.timeout, self.clock, self.sleep = errors or {}, timeout, clock, sleep
         self.flags, self.notes = [], []
+
+    def adapter(self, name, spec=None):
+        """The call of one adapter, guarded (R95, spec 8.4.4). `spec` is (declared kinds, scope?); a generated module has it in adapter_spec."""
+        declared, scope = spec if spec is not None else self.adapter_spec.get(name, ((), False))
+        fn = getattr(self.adapters, name)
+
+        def call(*a, **k):
+            try:
+                out = fn(*a, **k)
+            except Exception as e:
+                raise adapter_fail(name, declared, e) from e
+            return _GuardedScope(self, name, declared, out) if scope else out
+        return call
 
     def flag(self, kind, message):
         self.flags.append({"kind": kind, "message": message})

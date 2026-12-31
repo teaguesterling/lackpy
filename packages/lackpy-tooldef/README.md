@@ -148,6 +148,17 @@ only tooldef, typing and the checked siblings.
   class is a parameter type only: not a result, a record field, a store type or a list item, and no tool builds one. Two classes may
   name one setting only with the same type and default.
 
+- **The failure contract for adapters (R95).** The runtime guards each adapter call (`ctx.adapter("name")` in the generated runs, the
+  same guard in the direct run). A failure with a kind that the adapter did not declare in `errors=`, and any other exception, becomes
+  a failure of the reserved kind `adapter`, with the message `adapter NAME failed with the undeclared kind 'K': TEXT` or
+  `adapter NAME failed: TEXT` (the first line of the cause, 200 characters at most). `attempt` catches it. A scope adapter that fails
+  before the body ends the call and the body does not run; one that fails after a body that gave a result keeps the result and the
+  failure becomes a flag; after a body that failed the failure is dropped (rule 9.2.4). An example may give an adapter `fails`
+  (`{"kind", "message"}`), `raises` (a foreign exception), or, for a scope, `enter_raises` and `exit_raises`: see `tests/examples/adapter-*`.
+  `attempt` on a function whose result is `Stream[T]` is refused. The reserved kinds are the table of spec 8.5.2 (`http`, `unreachable`,
+  `timeout`, `protocol`, `adapter`, `store`, `sealed`, `conflict`, `offline`, `index`, `value`); a service map or an adapter may not
+  name one. `rt.js` and `rt.d.ts` are `rt.ts` compiled again (tsc 5.4.5; the same flags give the old files from the old source).
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
