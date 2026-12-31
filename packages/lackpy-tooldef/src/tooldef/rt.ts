@@ -534,7 +534,15 @@ export class Bound {
 
 // ---- context -------------------------------------------------------------------------------------
 /** What an adapter's failure becomes (R95, spec 8.4.4): a declared kind stays; an undeclared kind and any other exception are `adapter`. */
-const firstLine = (t: unknown): string => Array.from(String(t ?? "").replace(/^[\t-\r ]+|[\t-\r ]+$/g, "").split("\n")[0]).slice(0, 200).join("");     // 200 code points, not UTF-16 units (3.3.2.2)
+const isTrim = (c: number): boolean => (c >= 9 && c <= 13) || c === 32;       // U+0009 to U+000D and U+0020 (R107)
+const firstLine = (t: unknown): string => {          // trim by index, never by an end-anchored regex: that is quadratic on a long run of white space
+  const s = String(t ?? "");
+  let a = 0, b = s.length;
+  while (a < b && isTrim(s.charCodeAt(a))) a++;
+  while (b > a && isTrim(s.charCodeAt(b - 1))) b--;
+  const line = s.slice(a, b), nl = line.indexOf("\n");
+  return Array.from(nl < 0 ? line : line.slice(0, nl)).slice(0, 200).join("");     // 200 code points, not UTF-16 units (3.3.2.2)
+};
 export function adapterFail(name: string, declared: string[], e: unknown): ToolFail {
   if (e instanceof ToolFail) {
     return declared.includes(e.kind) ? e

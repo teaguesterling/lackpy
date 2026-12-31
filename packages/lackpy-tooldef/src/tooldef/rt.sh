@@ -58,8 +58,12 @@ TD_CLEAN='def clean: [[0,31],[127,159],[173,173],[847,847],[1536,1541],[1564,156
 td_clean() {                 # text -> TD_R: cut to 500 code points and cleaned (a trailing newline is kept: the x guards it)
   TD_R=$(jq -nj --arg s "$1" "$TD_CLEAN"'$s | clean'; printf x); TD_R=${TD_R%x}
 }
-td_first() {                 # text -> TD_R: trimmed of ASCII white space, the part before the first U+000A, at most 200 code points
-  TD_R=$(jq -nj --arg s "$1" '$s | sub("^[ \t\n\u000b\f\r]+"; "") | sub("[ \t\n\u000b\f\r]+$"; "") | (split("\n")[0] // "") | .[0:200]'; printf x); TD_R=${TD_R%x}
+td_first() {                 # text -> TD_R: trimmed of U+0009 to U+000D and U+0020, the part before the first U+000A, at most 200 code points
+  # The text goes in on stdin: a 1 MB text as one --arg is refused by the kernel (128 KB for one argument). The trim looks for the first and the last
+  # character that is not in the list, with no regex: a "[ws]+$" regex is quadratic on a long run of white space.
+  TD_R=$(printf '%s' "$1" | jq -Rsj 'explode as $c | ($c | length) as $n | def keep: ($c[.] | (. < 9 or . > 13) and . != 32);
+    (first(range(0; $n) | select(keep)) // $n) as $a | (first(range($n - 1; $a - 1; -1) | select(keep)) // ($a - 1)) as $b
+    | ($c[$a:$b + 1] | implode) | (split("\n")[0] // "") | .[0:200]'; printf x); TD_R=${TD_R%x}
 }
 td_clean_fail() { td_clean "$TOOLDEF_FAIL_MESSAGE"; TOOLDEF_FAIL_MESSAGE=$TD_R; }      # text that a binding or an adapter gave
 td_cause() {                 # head-rest default -> TD_R: the text after the kind in a transport head, else the default; cleaned
