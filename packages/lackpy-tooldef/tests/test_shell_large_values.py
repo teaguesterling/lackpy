@@ -125,7 +125,8 @@ def test_a_helper_whose_jq_fails_fails_with_kind_value(tmp_path, helper, mode):
     body = f'{CALLS[helper]}; rc=$?; printf "%s|%s|%s" "$rc" "$TOOLDEF_FAIL_KIND" "$TD_HARD" > "$OUT"'
     if helper == "td_isodate":
         body = "tooldef_today() { echo 2026-01-05; }; " + body
-    done, out = bash(body, tmp_path, env=stub(tmp_path, mode), a="text")
+    text = 'te"xt' if helper == "td_jstr" else "text"       # plain ASCII text has its JSON string with no jq; a double quote sends it to jq
+    done, out = bash(body, tmp_path, env=stub(tmp_path, mode), a=text)
     assert out is not None and out.split("|")[0] != "0" and out.split("|")[1] == "value", (helper, mode, out, done.stderr[:200])
 
 
