@@ -35,6 +35,7 @@ ALLOWED_EXPR = (ast.Constant, ast.Name, ast.JoinedStr, ast.FormattedValue, ast.A
                 ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.IfExp, ast.Call, ast.List, ast.ListComp, ast.Tuple,
                 ast.keyword, ast.comprehension, ast.withitem, ast.expr_context, ast.operator, ast.boolop,
                 ast.unaryop, ast.cmpop)
+STREAM_KINDS = {"sse", "ndjson"}             # the named values of stream= (R85.3)
 STR_METHODS = {"startswith", "endswith", "lower", "strip", "split", "join"}
 BOOLISH = Ty("name", "bool")
 JSON = Ty("name", "Json")
@@ -195,9 +196,16 @@ class Checker:
             literal_value(call.args[0])
         except ValueError:
             self.add("op-expr", "the base of an op call is a literal", call.args[0])
+        kinds = {k.arg: k.value for k in call.keywords}
+        if "done" in kinds and isinstance(kinds.get("stream"), ast.Constant) and kinds["stream"].value == "ndjson":
+            self.add("op-stream", 'done= is for stream="sse" only', kinds["done"])
         for k in call.keywords:
             if k.arg is None:
                 self.add("op-expr", "star arguments are not allowed", k.value)
+            elif k.arg == "stream" and not (isinstance(k.value, ast.Constant) and k.value.value in STREAM_KINDS):
+                self.add("op-stream", f"stream= is one of {sorted(STREAM_KINDS)}, written as a string", k.value)
+            elif k.arg == "stream" and not (parse_type(d.node.returns)[0] or Ty("none")).kind == "stream":      # R89
+                self.add("op-stream", "stream= is for an op whose return type is Stream[T]", k.value)
 
     def check_default_literals(self, d):
         for name, _ty, default, _m in params_of(d.node):
@@ -222,6 +230,9 @@ class Checker:
             kws = {k.arg: k.value for k in d.node.value.keywords}
             node = kws.get("errors")
             kinds = [v.value for v in node.values if isinstance(v, ast.Constant)] if isinstance(node, ast.Dict) else []
+            et = kws.get("error_text")
+            if et is not None and not (isinstance(et, ast.Constant) and isinstance(et.value, str)):
+                self.add("error-text", f"{d.name}: error_text is a string literal naming a field of an error reply (R98 F9)", d.node)
         else:
             errs = d.opts.get("errors")
             kinds = [k for k in errs if isinstance(k, str)] if isinstance(errs, (set, list, tuple, dict, frozenset)) else []
@@ -418,14 +429,17 @@ class Checker:
     def subset_node(self, n, d):
         if type(n) in REFUSED_NODES:
             self.add("refused", f"{REFUSED_NODES[type(n)]} is refused by the subset", n)
-        elif isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Div, ast.Pow, ast.BitOr, ast.BitAnd)) and not isinstance(n.op, ast.BitOr):
-            self.add("refused", "operator not in the subset (/ is refused: use //)", n)
+        elif isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Pow, ast.BitAnd)):
+            self.add("refused", "operator not in the subset (R85.7: / gives a float; ** and & are refused)", n)
         elif isinstance(n, ast.Call):
             f = n.func
             if store_call(self.defs, n):
                 pass                                   # checked with its types in call()
             elif callee(n) == "attempt":
                 self.check_attempt(n)
+            elif callee(n) == "fail":                       # fail(kind, message, status=None), R74 and R85.2
+                if len(n.args) not in (1, 2) or any(k.arg != "status" for k in n.keywords) or len(n.keywords) > 1:
+                    self.add("fail-form", "fail takes a kind, a message, and the keyword status=", n)
             elif isinstance(f, ast.Attribute) and f.attr in MUTATING | {"get"}:
                 self.add("refused", f".{f.attr}() is refused (no mutation, no .get)", n)
             elif isinstance(f, ast.Attribute) and f.attr not in STR_METHODS | {"strip", "join"}:
@@ -561,7 +575,8 @@ class Checker:
         if isinstance(e, ast.JoinedStr):
             for v in e.values:
                 if isinstance(v, ast.FormattedValue):
-                    self.ex(v.value, narrow)
+                    if self.ex(v.value, narrow) == FLOAT:
+                        self.add("float", "a float is refused in an f-string (7.2.2, R85.7): the targets print it differently", v)
             return STR
         if isinstance(e, ast.Attribute):
             base = self.ex(e.value, narrow)
@@ -576,7 +591,8 @@ class Checker:
             return self.attr_type(base, e, bk, narrow, quiet)
         if isinstance(e, ast.Subscript):
             base = self.ex(e.value, narrow)
-            self.ex(e.slice, narrow)
+            if self.ex(e.slice, narrow) == FLOAT:
+                self.add("float", "a float is refused as an index (R85.7)", e)
             if base is not None and base.kind == "opt":
                 self.add("optional-access", f"{ast.unparse(e.value)} is {base}; test `is not None` before indexing", e)
                 base = base.arg
@@ -607,6 +623,10 @@ class Checker:
         if isinstance(e, ast.BinOp):
             l = self.ex(e.left, narrow)
             r = self.ex(e.right, narrow)
+            if isinstance(e.op, ast.Div):
+                return FLOAT
+            if isinstance(e.op, (ast.FloorDiv, ast.Mod)) and FLOAT in (l, r):
+                self.add("float", "// and % take int operands only (7.2.10, R98): a float result differs between the targets", e)
             if l is not None and l.kind == "list":
                 return l
             return l if l is not None else r
@@ -636,6 +656,8 @@ class Checker:
                 for cond in g.ifs:
                     self.test(cond, n)
                     n = {**n, **facts(cond)[0]}
+            if isinstance(e.elt, (ast.List, ast.ListComp)):
+                self.add("comprehension", "a list or a comprehension in the element position is refused: there is no list of lists yet (7.2.17)", e.elt)
             t = self.ex(e.elt, n)
             self.env = saved
             return Ty("list", t) if t is not None else None
@@ -677,7 +699,9 @@ class Checker:
         name = callee(e)
         argt = [self.ex(a, narrow) for a in e.args]
         for k in e.keywords:
-            self.ex(k.value, narrow)
+            t = self.ex(k.value, narrow)
+            if name == "fail" and k.arg == "status" and t is not None and t not in (INT, Ty("none"), Ty("opt", INT)):
+                self.add("fail-status", f"fail(status=) takes an int or None, not {t} (R98 F9)", k.value)
         sc = store_call(self.defs, e)
         if sc:
             return self.store_op(sc, e, argt)
@@ -703,7 +727,12 @@ class Checker:
             d = self.defs.get(a.id) if isinstance(a, ast.Name) else None
             it = parse_type(d.node.returns)[0] if d is not None and d.kind in ("op", "fn", "tool", "adapter") else None
             return Ty("result", it)
-        if name in ("len", "sum", "int"):
+        if name == "sum":
+            a = argt[0] if argt else None
+            return a.arg if a is not None and a.kind == "list" and a.arg == FLOAT else INT
+        if name == "sqrt":
+            return FLOAT
+        if name in ("len", "int"):
             return INT
         if name in ("str", "pad", "iso_date"):
             return STR
@@ -713,6 +742,8 @@ class Checker:
             return argt[0] if argt and argt[0] is not None and argt[0].kind != "list" else (argt[0].arg if argt and argt[0] else None)
         if name == "ints":
             return Ty("list", INT)
+        if name == "json_int":
+            return Ty("opt", INT)
         if name in ("unique", "sort_by"):
             return argt[0] if argt else None
         if name == "entries":

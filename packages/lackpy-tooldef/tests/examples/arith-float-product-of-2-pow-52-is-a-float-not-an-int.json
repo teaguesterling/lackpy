@@ -1,0 +1,15 @@
+{
+ "name": "arith-float-product-of-2-pow-52-is-a-float-not-an-int",
+ "file": "arith",
+ "tool": "fmul",
+ "params": {
+  "a": 4503599627370496.0,
+  "b": 4503599627370496.0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "json": 2.028240960365167e+31
+ }
+}

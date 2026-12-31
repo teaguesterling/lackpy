@@ -1,0 +1,46 @@
+{
+ "name": "chat-reply-without-a-message-fails-empty",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "llama3.2",
+      "done": true
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "empty",
+   "message": "llama3.2 returned no message"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": false
+    }
+   }
+  ]
+ }
+}

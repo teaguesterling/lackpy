@@ -1,0 +1,61 @@
+{
+ "name": "chat-stream-ends-when-the-body-ends",
+ "file": "chat_stream",
+ "tool": "chat_stream",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": [
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": "Hel"
+       },
+       "done": false
+      },
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": "lo"
+       },
+       "done": false
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [
+   "Hel",
+   "lo"
+  ],
+  "flags": [],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": true
+    }
+   }
+  ]
+ }
+}

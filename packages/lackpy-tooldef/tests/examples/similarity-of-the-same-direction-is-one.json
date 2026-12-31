@@ -1,0 +1,53 @@
+{
+ "name": "similarity-of-the-same-direction-is-one",
+ "file": "similarity",
+ "tool": "similarity",
+ "params": {
+  "a": "x",
+  "b": "y"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "nomic-embed-text",
+      "embeddings": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        0
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "model": "nomic-embed-text",
+   "cosine": 1.0
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "x",
+      "y"
+     ]
+    }
+   }
+  ]
+ }
+}

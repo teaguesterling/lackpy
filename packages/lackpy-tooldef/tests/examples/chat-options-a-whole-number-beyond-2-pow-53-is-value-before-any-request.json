@@ -1,0 +1,19 @@
+{
+ "name": "chat-options-a-whole-number-beyond-2-pow-53-is-value-before-any-request",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi",
+  "options": {"num_ctx": 1180591620717411303424}
+ },
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ },
+ "settings": {},
+ "store_before": {},
+ "replies": []
+}

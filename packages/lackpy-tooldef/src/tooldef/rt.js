@@ -24,6 +24,9 @@ export class StoreError extends Error {
 /** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
 export class PyIndexError extends Error {
 }
+/** The analogue of Python's ZeroDivisionError (R79) and of a result out of range (R80): run() turns it into a ToolFail of kind `value`. */
+export class PyValueError extends Error {
+}
 // Data is read with an own-property test, never `in` (which also reads the prototype chain: `valueOf`, `toString`, ...), and a
 // key is written with `put` (a plain `o["__proto__"] = v` sets the prototype, not a value).
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -143,18 +146,75 @@ export function len(x) {
     throw new TypeError(`object of type '${pyType(x)}' has no len()`);
 }
 // ---- Python meaning: arithmetic -------------------------------------------------------------------
+// An int result stays in the safe range (R80). A JavaScript number cannot tell an int from a float, so two whole numbers in the
+// range are taken as ints and computed exactly, as Python does; the result of magnitude above 2**53 - 1 fails with kind `value`.
+const LIM = 2n ** 53n - 1n; // R88: the safe range is a magnitude of at most 2**53 - 1
+const isInt = (a, b) => typeof a === "number" && typeof b === "number" && Number.isInteger(a) && Number.isInteger(b) &&
+    Math.abs(a) <= 2 ** 53 - 1 && Math.abs(b) <= 2 ** 53 - 1;
+function exact(r) {
+    if (r > LIM || r < -LIM)
+        throw new PyValueError(`${r} is beyond 2**53 - 1`);
+    return Number(r);
+}
+const fin = (r) => {
+    if (!Number.isFinite(r))
+        throw new PyValueError(`the result ${r} is not finite`);
+    return r;
+};
+export function div(a, b) {
+    if (b === 0)
+        throw new PyValueError("division by zero");
+    return fin(a / b);
+}
+export function sqrt(x) {
+    if (x < 0)
+        throw new PyValueError(`sqrt of a negative number: ${x}`);
+    return fin(Math.sqrt(x));
+}
 export function add(a, b) {
     if (Array.isArray(a) && Array.isArray(b))
         return a.concat(b);
     if (typeof a === "string" && typeof b === "string")
         return a + b;
+    if (isInt(a, b))
+        return exact(BigInt(a) + BigInt(b));
     if (typeof a === "number" && typeof b === "number")
-        return a + b;
+        return fin(a + b);
     throw new TypeError(`unsupported operand type(s) for +: '${pyType(a)}' and '${pyType(b)}'`);
 }
+// R98 F5: the typed forms. The generator picks one from the declared types of the operands, never from the value. The int form
+// takes a whole number in the safe range and gives an exact result in the range; the float form is plain float arithmetic.
+function whole(a) {
+    if (typeof a !== "number" || !Number.isInteger(a) || Math.abs(a) > 2 ** 53 - 1)
+        throw new PyValueError(`${a} is not an int in the range 2**53 - 1`);
+    return BigInt(a);
+}
+/** R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1. `spec` is [index, form]. */
+export function checkArgs(kw, spec) {
+    for (const [i, form] of spec) {
+        const v = kw[i];
+        for (const x of form === "list[int]" && Array.isArray(v) ? v : form === "int" ? [v] : []) {
+            if (typeof x === "number" && Number.isInteger(x) && Math.abs(x) > 2 ** 53 - 1)
+                throw new PyValueError(`argument ${i + 1}: ${x} is beyond 2**53 - 1`);
+        }
+    }
+}
+export const iadd = (a, b) => exact(whole(a) + whole(b));
+export const iminus = (a, b) => exact(whole(a) - whole(b));
+export const imul = (a, b) => exact(whole(a) * whole(b));
+export const isum = (xs) => exact(xs.reduce((s, x) => s + whole(x), 0n));
+export const fadd = (a, b) => fin(a + b);
+export const fminus = (a, b) => fin(a - b);
+export const fmul = (a, b) => fin(a * b);
+export const fsum = (xs) => fin(xs.reduce((s, x) => s + x, 0));
+export function minus(a, b) {
+    return isInt(a, b) ? exact(BigInt(a) - BigInt(b)) : fin(a - b);
+}
 export function mul(a, b) {
+    if (isInt(a, b))
+        return exact(BigInt(a) * BigInt(b));
     if (typeof a === "number" && typeof b === "number")
-        return a * b;
+        return fin(a * b);
     const [s, n] = typeof b === "number" ? [a, b] : [b, a];
     if (typeof n === "number" && typeof s === "string")
         return n > 0 ? s.repeat(n) : "";
@@ -164,13 +224,23 @@ export function mul(a, b) {
 }
 export function floordiv(a, b) {
     if (b === 0)
-        throw new RangeError("integer division or modulo by zero");
-    return Math.floor(a / b);
+        throw new PyValueError("integer division or modulo by zero");
+    if (isInt(a, b)) {
+        const x = BigInt(a), y = BigInt(b);
+        const q = x / y;
+        return exact(x % y !== 0n && (x < 0n) !== (y < 0n) ? q - 1n : q);
+    }
+    return fin(Math.floor(a / b));
 }
 export function mod(a, b) {
     if (b === 0)
-        throw new RangeError("integer division or modulo by zero");
-    return a - b * Math.floor(a / b);
+        throw new PyValueError("integer division or modulo by zero");
+    if (isInt(a, b)) {
+        const y = BigInt(b);
+        const r = BigInt(a) % y;
+        return exact(r !== 0n && (r < 0n) !== (y < 0n) ? r + y : r);
+    }
+    return fin(a - b * Math.floor(a / b));
 }
 export function sub(c, i) {
     if (Array.isArray(c) || typeof c === "string") {
@@ -228,6 +298,14 @@ export function isoDate(daysAgo = 0, today = null) {
 export function entries(d) {
     return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
+ *  bidirectional override is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+export function untrustedText(s) {
+    return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+}
+export function json_int(v) {
+    return typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2 ** 53 - 1 ? v : null;
+}
 export function enumerate(xs) {
     return xs.map((x, i) => [i, x]);
 }
@@ -255,7 +333,9 @@ export function max(...xs) {
     return items.reduce((a, b) => (cmp(b, a) > 0 ? b : a));
 }
 export function sum(xs) {
-    return xs.reduce((a, b) => a + b, 0);
+    if (xs.every((x) => isInt(x, 0)))
+        return exact(xs.reduce((a, b) => a + BigInt(b), 0n));
+    return fin(xs.reduce((a, b) => a + b, 0));
 }
 export const any = (xs) => xs.some(T);
 export const all = (xs) => xs.every(T);
@@ -308,6 +388,22 @@ export function toJson(v) {
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toJson(x)]));
 }
 const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+const records = new WeakSet(); // what mkRec made: a record is a plain object, and a request body must tell it from a dict
+/** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
+export function toBody(v) {
+    if (Array.isArray(v))
+        return v.map(toBody);
+    if (typeof v === "number") { // R98 F8: a number that JSON cannot carry
+        if (!Number.isFinite(v))
+            throw new PyValueError(`the request holds ${v}, which is not finite`);
+        if (Number.isInteger(v) && Math.abs(v) > 2 ** 53 - 1)
+            throw new PyValueError(`the request holds ${v}, a whole number beyond 2**53 - 1`);
+    }
+    if (v instanceof Uint8Array || v === null || typeof v !== "object")
+        return v === undefined ? null : v;
+    const isRec = records.has(v);
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => !(isRec && (x === null || x === undefined))).map(([k, x]) => [k, toBody(x)]));
+}
 /** A record: every declared field, defaults applied. A missing required field is a TypeError, as in Python. */
 export function mkRec(def, kw) {
     const out = {};
@@ -322,6 +418,7 @@ export function mkRec(def, kw) {
     const extra = Object.keys(kw).filter((k) => !def.fields.some((f) => f.name === k));
     if (extra.length)
         throw new TypeError(`${def.name}: unknown fields ${repr(extra.sort())}`);
+    records.add(out);
     return out;
 }
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
@@ -367,8 +464,8 @@ export function decode(s, v, where = "reply") {
                 bad(`expected int, got ${pyType(v)}`);
             if (!Number.isInteger(v))
                 bad(`expected a whole number, got ${v}`); // R72
-            if (Math.abs(v) > 2 ** 53)
-                bad(`${v} is beyond 2**53`);
+            if (Math.abs(v) > 2 ** 53 - 1)
+                bad(`${v} is beyond 2**53 - 1`); // R88
             return v;
         case "float":
             if (typeof v !== "number")
@@ -404,21 +501,25 @@ export class StoreDecl {
     schema;
     def;
     per;
+    bestEffort;
     isList;
-    constructor(name, schema, def, per) {
+    constructor(name, schema, def, per, bestEffort = false) {
         this.name = name;
         this.schema = schema;
         this.def = def;
         this.per = per;
+        this.bestEffort = bestEffort;
         this.isList = schema.k === "list";
     }
 }
 export class Bound {
     decl;
     binding;
-    constructor(decl, binding) {
+    note;
+    constructor(decl, binding, note) {
         this.decl = decl;
         this.binding = binding;
+        this.note = note;
     }
     async run(fn) {
         if (!this.binding)
@@ -442,7 +543,14 @@ export class Bound {
         await this.run((b) => b.set(this.decl.name, this.decl.per, toJson(value), this.decl.isList));
     }
     async append(item) {
-        await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+        try {
+            await this.run((b) => b.append(this.decl.name, this.decl.per, toJson(item)));
+        }
+        catch (e) {
+            if (!(e instanceof ToolFail) || !this.decl.bestEffort)
+                throw e; // best_effort covers append only: set and get always fail
+            this.note?.(`${this.decl.name}: append failed (${e.kind}), the tool continues: ${e.message}`);
+        }
     }
 }
 // ---- context -------------------------------------------------------------------------------------
@@ -451,6 +559,7 @@ export class Ctx {
     adapters;
     errors;
     timeout;
+    errorText;
     flags = [];
     notes = [];
     settings;
@@ -458,11 +567,12 @@ export class Ctx {
     sleep;
     stores;
     today;
-    constructor(svc, adapters, opts, errors, timeout) {
+    constructor(svc, adapters, opts, errors, timeout, errorText = null) {
         this.svc = svc;
         this.adapters = adapters;
         this.errors = errors;
         this.timeout = timeout;
+        this.errorText = errorText;
         this.settings = opts.settings ?? {};
         this.clock = opts.clock ?? (() => performance.now() / 1000);
         this.sleep = opts.sleep ?? ((s) => new Promise((r) => setTimeout(r, s * 1000)));
@@ -479,7 +589,7 @@ export class Ctx {
         this.notes.push(text);
     }
     store(decl) {
-        return new Bound(decl, this.stores);
+        return new Bound(decl, this.stores, (t) => this.note(t));
     }
     setting(name, dflt) {
         return has(this.settings, name) ? this.settings[name] : dflt;
@@ -496,7 +606,7 @@ export class Ctx {
     }
     async op(method, base, path, returns, o = {}) {
         const req = {
-            method, base, path, query: o.query ?? null, json: toJson(o.json ?? null), multipart: o.multipart ?? null,
+            method, base, path, query: o.query ?? null, json: toBody(o.json ?? null), multipart: o.multipart ?? null,
             headers: o.headers ?? null, timeout: o.timeout || this.timeout, stream: o.stream ?? null,
         };
         let reply;
@@ -510,10 +620,11 @@ export class Ctx {
         }
         let body = reply.body;
         if (!(reply.status >= 200 && reply.status < 300)) {
-            throw new ToolFail(this.errors[reply.status] ?? "http", `${method} ${path}: HTTP ${reply.status}`, reply.status);
+            const text = this.errorText !== null && body !== null && typeof body === "object" && !Array.isArray(body) ? body[this.errorText] : null; // R85.1
+            throw new ToolFail(this.errors[reply.status] ?? "http", typeof text === "string" ? untrustedText(text) : `${method} ${path}: HTTP ${reply.status}`, reply.status);
         }
         if (o.stream)
-            return this.events(body, returns, o.done);
+            return this.events(body, returns, o.done, o.stream);
         if (returns.k === "bytes")
             return body;
         if (o.unwrap !== undefined && o.unwrap !== null) {
@@ -526,10 +637,10 @@ export class Ctx {
         }
         return decode(returns, body, path);
     }
-    async *events(events, item, done) {
+    async *events(events, item, done, stream) {
         for await (const ev of events) {
-            if (eq(ev, done ?? "[DONE]"))
-                return;
+            if (stream !== "ndjson" && eq(ev, done ?? "[DONE]"))
+                return; // R85.3: an ndjson stream ends when the body ends
             yield decode(item, ev, "event");
         }
     }

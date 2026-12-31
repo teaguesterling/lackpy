@@ -77,3 +77,13 @@ def test_the_second_barrier_leaves_no_import_open_eval_exec_or_compile():
     with pytest.raises(ImportError):
         b["__import__"]("subprocess")
     assert b["__import__"]("tooldef", fromlist=("tool",)).tool is not None
+
+
+def test_every_fixture_tool_file_has_only_declarations_at_the_top_level():
+    """R90 on the second-service files too: no fixture file needed a change to meet the closed list."""
+    import pathlib
+    from tooldef.source import load_file
+    files = sorted((pathlib.Path(__file__).parent / "tools").glob("*.py"))
+    assert len(files) >= 20
+    for f in files:
+        assert [d for d in check(load_file(f)) if d.rule == "toplevel"] == [], f.name

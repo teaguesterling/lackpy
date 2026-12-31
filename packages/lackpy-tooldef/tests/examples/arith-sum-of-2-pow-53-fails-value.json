@@ -1,0 +1,17 @@
+{
+ "name": "arith-sum-of-2-pow-53-fails-value",
+ "file": "arith",
+ "tool": "plus",
+ "params": {
+  "a": 9007199254740991,
+  "b": 1
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "name": "arith-division-of-whole-numbers-can-be-whole",
+ "file": "arith",
+ "tool": "ratio",
+ "params": {
+  "a": 6,
+  "b": 3
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 2,
+  "log": []
+ }
+}

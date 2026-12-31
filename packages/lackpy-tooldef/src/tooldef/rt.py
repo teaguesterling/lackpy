@@ -1,6 +1,6 @@
 """Runtime for generated tool modules. Standard library only. The generator pastes this file at the top of each module."""
 from __future__ import annotations
-import contextlib, datetime, re, time, types, typing, urllib.parse
+import ast, contextlib, datetime, math, re, time, types, typing, urllib.parse
 from typing import Literal
 
 Path = str
@@ -21,6 +21,10 @@ class ToolFail(Exception):
     def __init__(self, kind, message="", status=None):
         super().__init__(f"{kind}: {message}")
         self.kind, self.message, self.status = kind, message, status
+
+
+class RangeFail(Exception):
+    """An int result beyond 2**53 - 1 (R80, R88). run() turns it into a ToolFail of kind `value`; attempt() does not catch it."""
 
 
 class StoreError(Exception):
@@ -50,6 +54,35 @@ _NS = {"str": str, "int": int, "float": float, "bool": bool, "bytes": bytes, "li
        "Path": Path, "Secret": Secret, "Json": Json, "Literal": Literal, "Stream": Stream, "Result": Result}
 
 
+def _read_annotation(n, ns):
+    """An annotation node -> the type object, with no eval: names come from `ns`, and only the forms of a type are read."""
+    if isinstance(n, ast.Constant):
+        if n.value is None:
+            return None
+        raise TypeError(f"an annotation may not hold the constant {n.value!r} outside Literal[...]")
+    if isinstance(n, ast.Name):
+        if n.id.startswith("__") or n.id not in ns:
+            raise NameError(n.id)
+        return ns[n.id]
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+        return _read_annotation(n.left, ns) | _read_annotation(n.right, ns)
+    if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id in _ANN_HEADS:
+        head, sl = n.value.id, n.slice
+        els = sl.elts if isinstance(sl, ast.Tuple) else [sl]
+        if head == "Literal":
+            return Literal[tuple(ast.literal_eval(e) for e in els)]
+        if head == "Annotated":
+            return typing.Annotated[(_read_annotation(els[0], ns), *[_read_annotation(e, ns) for e in els[1:]])]
+        return ns[head][tuple(_read_annotation(e, ns) for e in els)] if len(els) > 1 else ns[head][_read_annotation(els[0], ns)]
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _ANN_CALLS and n.func.id in ns:
+        return ns[n.func.id](*[ast.literal_eval(a) for a in n.args], **{k.arg: ast.literal_eval(k.value) for k in n.keywords})
+    raise TypeError(f"not a type form: {ast.dump(n)[:60]}")
+
+
+_ANN_HEADS = {"list", "dict", "Literal", "Annotated", "Stream", "Result"}
+_ANN_CALLS = {"P", "H", "setting", "secret", "bearer"}
+
+
 class Record:
     """A record: annotated fields, optional defaults, no methods. Fields are read from the class annotations."""
     _fields_cache = None
@@ -63,8 +96,7 @@ class Record:
                 for n, a in klass.__dict__.get("__annotations__", {}).items():
                     if klass is Record:
                         continue
-                    # eval is safe here: `a` is an annotation string the generator copied from a checked tool source file
-                    tp = eval(a, ns) if isinstance(a, str) else a
+                    tp = _read_annotation(ast.parse(a, mode="eval").body, ns) if isinstance(a, str) else a
                     out.append((n, tp, klass.__dict__.get(n, _MISSING)))
             cls._fields_cache = out
         return cls._fields_cache
@@ -107,6 +139,21 @@ def to_json(v):
     return v
 
 
+def to_body(v):
+    """The request body: as to_json, but a record field whose value is None is not sent (R85.4). A dict keeps its None values."""
+    if isinstance(v, Record):
+        return {n: to_body(getattr(v, n)) for n, _t, _d in v.fields() if getattr(v, n) is not None}
+    if isinstance(v, (list, tuple)):
+        return [to_body(x) for x in v]
+    if isinstance(v, dict):
+        return {k: to_body(x) for k, x in v.items()}
+    if type(v) is float and not math.isfinite(v):                     # R98 F8: a number that JSON cannot carry
+        raise RangeFail(f"the request holds {v}, which is not finite")
+    if type(v) in (int, float) and v == int(v) and abs(v) > 2 ** 53 - 1:
+        raise RangeFail(f"the request holds {v}, a whole number beyond 2**53 - 1")
+    return v
+
+
 def decode(tp, v, where="reply"):
     """Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`."""
     def bad(why):
@@ -145,11 +192,11 @@ def decode(tp, v, where="reply"):
         return float(v)
     if tp is int and isinstance(v, bool):
         bad("expected int, got bool")
-    if tp is int and isinstance(v, (int, float)):           # R72: a whole number of magnitude at most 2**53; 3.0 is 3
+    if tp is int and isinstance(v, (int, float)):           # R72: a whole number of magnitude at most 2**53 - 1 (R88); 3.0 is 3
         if isinstance(v, float) and not v.is_integer():
             bad(f"expected a whole number, got {v!r}")
-        if abs(v) > 2 ** 53:
-            bad(f"{v!r} is beyond 2**53")
+        if abs(v) > 2 ** 53 - 1:                              # R88
+            bad(f"{v!r} is beyond 2**53 - 1")
         return int(v)
     if tp in (str, int, float, bool, bytes):
         if not isinstance(v, tp):
@@ -195,12 +242,83 @@ def entries(d):
     return [Entry(k, v) for k, v in d.items()]
 
 
+def json_int(v):
+    """R85.6: the value of a Json that is a whole number in the range of R72 (a float such as 3.0 gives 3); None otherwise."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 2 ** 53 - 1 or v != int(v):
+        return None
+    return int(v)
+
+
 def part(data, filename=None, content_type=None):
     return {"data": data, "filename": filename, "content_type": content_type}
 
 
+_UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def untrusted_text(s):
+    """R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
+    bidirectional override is replaced by U+FFFD. The cut comes first; the replacement keeps the length."""
+    return _UNSAFE_CHARS.sub("\ufffd", s[:500])
+
+
 def q(v):
     return urllib.parse.quote(str(v), safe="")
+
+
+# ---- int arithmetic stays in the safe range (R80): the result of + - * // % and sum on ints is at most 2**53 ----
+def _chk(r):
+    if type(r) is int and abs(r) > 2 ** 53 - 1:                      # R88
+        raise RangeFail(f"{r} is beyond 2**53 - 1")
+    if type(r) is float and not math.isfinite(r):                    # R85.7
+        raise RangeFail(f"the result {r} is not finite")
+    return r
+
+
+def check_args(kw, spec):
+    """R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1 (R88).
+    `spec` is [(name, "int" | "list[int]")]. Outside the range raises RangeFail, which run() turns into kind value."""
+    for name, form in spec:
+        v = kw.get(name)
+        for x in (v if form == "list[int]" and isinstance(v, list) else [v] if form == "int" else ()):
+            if type(x) is int and abs(x) > 2 ** 53 - 1:
+                raise RangeFail(f"argument {name!r}: {x} is beyond 2**53 - 1")
+
+
+def _add(a, b):
+    return _chk(a + b)
+
+
+def _sub(a, b):
+    return _chk(a - b)
+
+
+def _mul(a, b):
+    return _chk(a * b)
+
+
+def _floordiv(a, b):
+    return _chk(a // b)
+
+
+def _mod(a, b):
+    return _chk(a % b)
+
+
+def _div(a, b):
+    return _chk(a / b)
+
+
+def sqrt(x):
+    """R85.7: the square root, as a float. A negative number fails with kind value."""
+    if x < 0:
+        raise RangeFail(f"sqrt of a negative number: {x}")
+    return _chk(math.sqrt(x))
+
+
+def _sum(xs):
+    return _chk(sum(xs))
+
 
 
 def attempt(f, *args, **kw):
@@ -260,7 +378,8 @@ class Bound:
 # ---- context -------------------------------------------------------------------------------------
 class Ctx:
     def __init__(self, svc, adapters=None, settings=None, errors=None, timeout=10, clock=time.monotonic, sleep=time.sleep,
-                 stores=None):
+                 stores=None, error_text=None):
+        self.error_text = error_text
         self.svc, self.adapters, self.settings, self.stores = svc, adapters, settings or {}, stores
         self.errors, self.timeout, self.clock, self.sleep = errors or {}, timeout, clock, sleep
         self.flags, self.notes = [], []
@@ -288,7 +407,7 @@ class Ctx:
 
     def op(self, method, base, path, returns, query=None, json=None, multipart=None, headers=None, timeout=None,
            unwrap=None, unwrap_optional=False, stream=None, done=None):
-        req = dict(method=method, base=base, path=path, query=query, json=to_json(json), multipart=multipart,
+        req = dict(method=method, base=base, path=path, query=query, json=to_body(json), multipart=multipart,
                    headers=headers, timeout=timeout or self.timeout, stream=stream)
         try:
             status, body = self.svc.request(**req)
@@ -297,9 +416,10 @@ class Ctx:
         except OSError as e:
             raise ToolFail("unreachable", str(e))
         if not (200 <= status < 300):
-            raise ToolFail(self.errors.get(status, "http"), f"{method} {path}: HTTP {status}", status)
+            text = body.get(self.error_text) if self.error_text and isinstance(body, dict) else None     # R85.1
+            raise ToolFail(self.errors.get(status, "http"), untrusted_text(text) if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)
         if stream:
-            return self._events(body, returns, done)
+            return self._events(body, returns, done, stream)
         if returns is bytes:
             return body
         if unwrap is not None:
@@ -311,9 +431,9 @@ class Ctx:
                 raise ToolFail("protocol", f"{path}: none of {keys} in the reply")
         return decode(returns, body, path)
 
-    def _events(self, events, returns, done):
+    def _events(self, events, returns, done, stream="sse"):
         item = returns            # the generator passes the item type of Stream[T]
         for ev in events:
-            if ev == (done or "[DONE]"):
+            if stream != "ndjson" and ev == (done or "[DONE]"):      # R85.3: an ndjson stream ends when the body ends
                 return
             yield decode(item, ev, "event")

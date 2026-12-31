@@ -1,0 +1,58 @@
+{
+ "name": "show-embedding-capability",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "nomic-embed-text"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "template": "",
+      "details": {
+       "format": "gguf",
+       "family": "nomic-bert",
+       "families": null,
+       "parameter_size": "137M",
+       "quantization_level": "F16"
+      },
+      "capabilities": [
+       "embedding"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "name": "nomic-embed-text",
+   "family": "nomic-bert",
+   "params": "137M",
+   "quant": "F16",
+   "capabilities": [
+    "embedding"
+   ],
+   "can_embed": true,
+   "template_lines": 1,
+   "context_length": 0
+  },
+  "flags": [],
+  "notes": [],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "nomic-embed-text"
+    }
+   }
+  ]
+ }
+}

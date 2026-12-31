@@ -1,0 +1,18 @@
+{
+ "name": "arith-list-sum-of-2-pow-53-alone-fails-value",
+ "file": "arith",
+ "tool": "total",
+ "params": {
+  "xs": [
+   9007199254740992
+  ]
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ }
+}

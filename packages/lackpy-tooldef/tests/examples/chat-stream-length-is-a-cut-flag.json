@@ -1,0 +1,66 @@
+{
+ "name": "chat-stream-length-is-a-cut-flag",
+ "file": "chat_stream",
+ "tool": "chat_stream",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": [
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": "Hel"
+       },
+       "done": false
+      },
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": ""
+       },
+       "done": true,
+       "done_reason": "length"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [
+   "Hel"
+  ],
+  "flags": [
+   {
+    "kind": "cut",
+    "message": "llama3.2 stopped at its token limit"
+   }
+  ],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": true
+    }
+   }
+  ]
+ }
+}

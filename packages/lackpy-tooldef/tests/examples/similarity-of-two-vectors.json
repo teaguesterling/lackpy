@@ -1,0 +1,55 @@
+{
+ "name": "similarity-of-two-vectors",
+ "file": "similarity",
+ "tool": "similarity",
+ "params": {
+  "a": "x",
+  "b": "y"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "nomic-embed-text",
+      "embeddings": [
+       [
+        1,
+        2,
+        3
+       ],
+       [
+        4,
+        5,
+        6
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "model": "nomic-embed-text",
+   "cosine": 0.9746318461970762
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "x",
+      "y"
+     ]
+    }
+   }
+  ]
+ }
+}

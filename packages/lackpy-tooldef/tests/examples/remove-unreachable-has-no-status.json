@@ -1,0 +1,35 @@
+{
+ "name": "remove-unreachable-has-no-status",
+ "file": "remove",
+ "tool": "remove",
+ "params": {
+  "name": "m"
+ },
+ "replies": [
+  {
+   "method": "DELETE",
+   "path": "/delete",
+   "replies": [
+    {
+     "error": "unreachable"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "unreachable",
+   "status": null
+  },
+  "log": [
+   {
+    "method": "DELETE",
+    "path": "/delete",
+    "json": {
+     "model": "m"
+    }
+   }
+  ]
+ }
+}

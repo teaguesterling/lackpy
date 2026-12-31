@@ -1,5 +1,5 @@
 {
- "name": "fits-int-at-2-pow-53-is-accepted",
+ "name": "fits-int-at-2-pow-53-minus-1-is-accepted",
  "file": "fits",
  "tool": "fits",
  "params": {
@@ -14,7 +14,7 @@
      "status": 200,
      "body": {
       "unload_required": false,
-      "npu_required": 9007199254740992,
+      "npu_required": 9007199254740991,
       "npu_available": 90
      }
     }
@@ -44,7 +44,7 @@
    "model": "m",
    "loaded": false,
    "fits": true,
-   "need": 9007199254740992,
+   "need": 9007199254740991,
    "free": 90,
    "unloads": [
     "another model"

@@ -1,0 +1,17 @@
+{
+ "name": "arith-int-argument-2-pow-60-plus-1-fails-value",
+ "file": "arith",
+ "tool": "plus",
+ "params": {
+  "a": 1152921504606846976,
+  "b": 1
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ }
+}

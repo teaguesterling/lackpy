@@ -1,0 +1,15 @@
+{
+ "name": "arith-difference-at-minus-2-pow-53-plus-1-is-allowed",
+ "file": "arith",
+ "tool": "minus",
+ "params": {
+  "a": -9007199254740990,
+  "b": 1
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "json": -9007199254740991
+ }
+}

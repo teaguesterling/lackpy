@@ -1,0 +1,15 @@
+{
+ "name": "arith-floor-division-rounds-toward-minus-infinity",
+ "file": "arith",
+ "tool": "quotient",
+ "params": {
+  "a": -7,
+  "b": 2
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": -4,
+  "log": []
+ }
+}

@@ -1,0 +1,37 @@
+{
+ "name": "show-500-body-that-is-not-an-object-keeps-the-generic-message",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "nope"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "status": 500,
+     "body": "boom"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "http",
+   "status": 500,
+   "message": "POST /show: HTTP 500"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "nope"
+    }
+   }
+  ]
+ }
+}

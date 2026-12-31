@@ -32,7 +32,13 @@ def _deco_name(d):
 
 
 class _Rewrite(ast.NodeTransformer):
-    """R77: quote the values of an op's f-string path."""
+    """R77: quote the values of an op's f-string path. R80: an int result of + - * // % stays in the safe range."""
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        name = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod", ast.Div: "div"}.get(type(node.op))
+        return ast.copy_location(ast.Call(func=ast.Name(f"_tooldef_{name}", ast.Load()), args=[node.left, node.right], keywords=[]),
+                                 node) if name else node
+
     def visit_FunctionDef(self, node):
         self.generic_visit(node)
         if "op" in {_deco_name(d) for d in node.decorator_list}:
@@ -70,7 +76,9 @@ def _exec(name, trees, loaded, order):
         if isinstance(st, ast.ImportFrom) and st.module in trees and st.module not in ("tooldef", "typing"):
             _exec(st.module, trees, loaded, order)
     m = types.ModuleType(f"_tooldef_direct_{name}")
-    m.__dict__.update(__builtins__=_builtins(loaded), _tooldef_q=rt.q, __tooldef__=loaded)
+    m.__dict__.update(__builtins__={**_builtins(loaded), "sum": rt._sum}, _tooldef_q=rt.q, __tooldef__=loaded,
+                      _tooldef_add=rt._add, _tooldef_sub=rt._sub, _tooldef_mul=rt._mul, _tooldef_floordiv=rt._floordiv,
+                      _tooldef_mod=rt._mod, _tooldef_div=rt._div)
     tree = ast.fix_missing_locations(_Rewrite().visit(tree))
     exec(compile(tree, name, "exec", dont_inherit=True), m.__dict__)
     loaded[name] = m
@@ -105,6 +113,13 @@ def modules(mod):
     return mod.__tooldef__.modules
 
 
+def _int_form(tp):
+    """A parameter annotation (an object, or text) -> "int" or "list[int]" for the argument range check (R98 F4), else None."""
+    from .source import int_arg_form
+    text = tp if isinstance(tp, str) else getattr(tp, "__name__", None) if isinstance(tp, type) else str(tp).replace("NoneType", "None")
+    return int_arg_form(text)
+
+
 def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
     meta = getattr(tool, "tooldef", None)
     if not meta or meta["kind"] != "tool":
@@ -118,6 +133,7 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
         raise ToolFail("native", "header-only tool: the body is hand-written per target")
     service = info.services[0] if info.services else None
     ctx = Ctx(svc, adapters, settings, service.errors if service else {}, service.timeout if service else 10, stores=stores,
+              error_text=service.error_text if service else None,
               **{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v})
     ctx.emitted = []
     kw = {}
@@ -135,6 +151,7 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
     token = lang._CTX.set(ctx)
     try:
         try:
+            rt.check_args(kw, [(n, form) for n, form in ((n, _int_form(f.__annotations__.get(n))) for n in kw) if form])
             out = tool(**kw)
             if isinstance(out, types.GeneratorType):
                 out = list(out)
@@ -142,6 +159,8 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
                 out = ctx.emitted
         except IndexError as e:
             raise ToolFail("index", str(e))
+        except (ZeroDivisionError, rt.RangeFail) as e:     # R79, R80: a value that an operation cannot take
+            raise ToolFail("value", str(e))
     finally:
         lang._CTX.reset(token)
     return {"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}

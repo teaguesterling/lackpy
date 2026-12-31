@@ -1,0 +1,54 @@
+{
+ "name": "show-no-model-info-is-zero",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "m"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "template": "a\nb",
+      "details": {
+       "family": "llama",
+       "parameter_size": "3B",
+       "quantization_level": "Q4"
+      },
+      "capabilities": [
+       "completion"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "name": "m",
+   "family": "llama",
+   "params": "3B",
+   "quant": "Q4",
+   "capabilities": [
+    "completion"
+   ],
+   "can_embed": false,
+   "template_lines": 2,
+   "context_length": 0
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "m"
+    }
+   }
+  ]
+ }
+}

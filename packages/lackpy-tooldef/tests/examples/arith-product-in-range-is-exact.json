@@ -1,0 +1,15 @@
+{
+ "name": "arith-product-in-range-is-exact",
+ "file": "arith",
+ "tool": "times",
+ "params": {
+  "a": 94906265,
+  "b": 94906265
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 9007199136250225,
+  "log": []
+ }
+}

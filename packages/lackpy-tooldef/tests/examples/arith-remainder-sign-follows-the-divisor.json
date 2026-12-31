@@ -1,0 +1,15 @@
+{
+ "name": "arith-remainder-sign-follows-the-divisor",
+ "file": "arith",
+ "tool": "remainder",
+ "params": {
+  "a": 7,
+  "b": -3
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": -2,
+  "log": []
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "name": "journal-best-effort-covers-append-only-set-fails",
+ "file": "journal",
+ "tool": "save_journal",
+ "params": {
+  "items": [
+   "a"
+  ]
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "offline",
+   "message": "journal: down"
+  },
+  "log": []
+ },
+ "store_fail": {
+  "kind": "offline",
+  "message": "down",
+  "ops": [
+   "set"
+  ]
+ }
+}

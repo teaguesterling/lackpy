@@ -9,7 +9,7 @@ import builtins, contextlib, contextvars, functools, inspect, typing
 
 from . import rt
 from .rt import (Entry, Json, Literal, Path, Record, Res, Result, Secret, Stream, StoreDecl, Tick, ToolFail, attempt,
-                 coalesce, entries, ints, iso_date, pad, part, sort_by, unique)
+                 coalesce, entries, ints, iso_date, json_int, pad, part, sort_by, sqrt, unique)
 
 _CTX = contextvars.ContextVar("tooldef_ctx", default=None)
 
@@ -118,9 +118,9 @@ get, post, put, delete = _verb("GET"), _verb("POST"), _verb("PUT"), _verb("DELET
 
 class Service:
     """What a tool file says about one service. `var` is the module variable that holds it (set by direct.load)."""
-    def __init__(self, name, bases=None, config=None, auth=None, timeout=10, errors=None):
+    def __init__(self, name, bases=None, config=None, auth=None, timeout=10, errors=None, error_text=None):
         self.name, self.bases, self.config, self.auth = name, bases or {}, config or {}, auth
-        self.timeout, self.errors, self.var = timeout, errors or {}, None
+        self.timeout, self.errors, self.error_text, self.var = timeout, errors or {}, error_text, None
 
     def _op(self, f, opts):
         returns = f.__annotations__.get("return", Json)
@@ -164,8 +164,8 @@ def secret(name):
 
 
 # ---- statements --------------------------------------------------------------------------------
-def fail(kind, message=""):
-    raise ToolFail(kind, message)
+def fail(kind, message="", status=None):
+    raise ToolFail(kind, message, status)
 
 
 def flag(kind, message):
@@ -217,10 +217,11 @@ class P(dict):
 
 
 # Python built-ins that a tool file may import from tooldef: the same objects, not copies
-enumerate, sum, len, str, int, any, all, min, max = (builtins.enumerate, builtins.sum, builtins.len, builtins.str, builtins.int,
-                                                     builtins.any, builtins.all, builtins.min, builtins.max)
+enumerate, len, str, int, any, all, min, max = (builtins.enumerate, builtins.len, builtins.str, builtins.int,
+                                                builtins.any, builtins.all, builtins.min, builtins.max)
+sum = rt._sum                       # the built-in, and the result stays in the safe range (R80)
 
 __all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "Secret", "Stream", "Tick", "adapter",
            "attempt", "bearer", "coalesce", "delete", "emit", "entries", "every", "fail", "flag", "fn", "get", "ints",
-           "iso_date", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "store",
+           "iso_date", "json_int", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "sqrt", "store",
            "tool", "unique"]

@@ -1,0 +1,70 @@
+{
+ "name": "chat-stream-emits-one-piece-for-each-line",
+ "file": "chat_stream",
+ "tool": "chat_stream",
+ "params": {
+  "prompt": "hi"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": [
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": "Hel"
+       },
+       "done": false
+      },
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": "lo"
+       },
+       "done": false
+      },
+      {
+       "model": "llama3.2",
+       "message": {
+        "role": "assistant",
+        "content": ""
+       },
+       "done": true,
+       "done_reason": "stop"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": [
+   "Hel",
+   "lo"
+  ],
+  "flags": [],
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": true
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "name": "arith-division-gives-a-float",
+ "file": "arith",
+ "tool": "ratio",
+ "params": {
+  "a": 1,
+  "b": 3
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 0.3333333333333333,
+  "log": []
+ }
+}

@@ -2,7 +2,7 @@
 import ast, keyword, pathlib, sys, itertools, types
 
 from .ir import dict_to_node
-from .source import safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, FREE_BUILTINS, TOOLDEF_NAMES
+from .source import int_arg_form, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, FREE_BUILTINS, TOOLDEF_NAMES
 
 RT = pathlib.Path(__file__).with_name("rt.py").read_text()
 OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
@@ -29,6 +29,11 @@ class Lower(ast.NodeTransformer):
     def __init__(self, kinds):
         self.kinds = kinds          # name -> kind of every definition in the closure
 
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        name = {ast.Add: "_add", ast.Sub: "_sub", ast.Mult: "_mul", ast.FloorDiv: "_floordiv", ast.Mod: "_mod", ast.Div: "_div"}.get(type(node.op))
+        return _call(_name(name), [node.left, node.right]) if name else node
+
     def visit_Call(self, node):
         self.generic_visit(node)
         f = node.func
@@ -41,6 +46,8 @@ class Lower(ast.NodeTransformer):
                 node.args = [_name("ctx")] + node.args
             elif kind == "adapter":
                 node.func = _ctx_attr("adapters", f.id)
+            elif f.id == "sum":
+                node.func = _name("_sum")
             elif f.id == "every":
                 node.func = _ctx_attr("every")
             elif f.id == "attempt":                          # R75: attempt(f, a) -> attempt(f, ctx, a); an adapter hangs on ctx
@@ -57,7 +64,7 @@ class Lower(ast.NodeTransformer):
         if isinstance(v, ast.Call) and isinstance(v.func, ast.Name):
             n = v.func.id
             if n == "fail":
-                return ast.Raise(exc=_call(_name("ToolFail"), v.args), cause=None)
+                return ast.Raise(exc=_call(_name("ToolFail"), v.args, v.keywords), cause=None)
             if n == "flag":
                 return ast.Expr(_call(_ctx_attr("flag"), v.args))
             if n == "note":
@@ -126,6 +133,8 @@ def gen_record(d, known):
 def gen_store(d, known):
     if not safe_type(d["type"], known):
         raise ValueError(f"store {d['name']}: unsafe type {d['type']!r}")
+    if not isinstance(d["best_effort"], bool):
+        raise ValueError(f"store {d['name']}: best_effort is a bool, not {d['best_effort']!r}")
     default = repr(literal_value(dict_to_node(d["default"]))) if d["default"] is not None else "None"
     return f"{d['name']} = StoreDecl({d['store']!r}, {d['type']}, {default}, {d['per']!r}, {d['best_effort']!r})"
 
@@ -213,12 +222,13 @@ def generate(t):
     lower = Lower(kinds)
     parts = [RT, "\n# ---- generated from tool IR: " + t["name"] + " ----\n_UNSET = object()"]
     svc = next((d for d in defs.values() if d["kind"] == "service"), None)
-    errors, timeout = {}, 10
+    errors, timeout, error_text = {}, 10, None
     if svc:
         kw = {k["arg"]: k["value"] for k in svc["node"]["keywords"]}
         errors = ast.literal_eval(ast.unparse(dict_to_node(kw["errors"]))) if "errors" in kw else {}
         timeout = ast.literal_eval(ast.unparse(dict_to_node(kw["timeout"]))) if "timeout" in kw else 10
-    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}")
+        error_text = ast.literal_eval(ast.unparse(dict_to_node(kw["error_text"]))) if "error_text" in kw else None
+    parts.append(f"_ERRORS = {errors!r}\n_TIMEOUT = {timeout!r}\n_ERROR_TEXT = {error_text!r}")
     for d in sorted((d for d in defs.values() if d["kind"] == "record"), key=lambda d: d["order"]):
         parts.append(gen_record(d, set(defs)))
     for d in defs.values():
@@ -237,12 +247,14 @@ def generate(t):
     else:
         parts.append(f"def {name}({_signature(t['params'], {})}):\n" + _unparse_all(_stmts(t["body"], lower)))
     spec = [(p["name"], p["required"], p["default"], p.get("setting")) for p in t["params"]]
+    int_args = [(p["name"], int_arg_form(p.get("type"))) for p in t["params"] if int_arg_form(p.get("type"))]
     parts.append(f'''_PARAMS = {spec!r}
+_INT_ARGS = {int_args!r}
 TOOL = {t["name"]!r}
 
 
 def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
-    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
+    ctx = Ctx(svc, adapters, settings, _ERRORS, _TIMEOUT, stores=stores, error_text=_ERROR_TEXT, **{{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v}})
     kw = {{}}
     for pname, required, default, setting in _PARAMS:
         if pname in params:
@@ -256,11 +268,14 @@ def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, 
     if params:
         raise TypeError(f"unknown arguments {{sorted(params)}}")
     try:
+        check_args(kw, _INT_ARGS)
         out = {name}(ctx, **kw)
         if isinstance(out, types.GeneratorType):
             out = list(out)
     except IndexError as e:
         raise ToolFail("index", str(e))
+    except (ZeroDivisionError, RangeFail) as e:
+        raise ToolFail("value", str(e))
     return {{"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}}
 ''')
     return "\n\n".join(parts)

@@ -1,0 +1,25 @@
+{
+ "name": "journal-best-effort-failed-append-is-a-note",
+ "file": "journal",
+ "tool": "log_it",
+ "params": {
+  "text": "x"
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 7,
+  "notes": [
+   "journal: append failed (offline), the tool continues: journal: down"
+  ],
+  "flags": [],
+  "log": []
+ },
+ "store_fail": {
+  "kind": "offline",
+  "message": "down",
+  "ops": [
+   "append"
+  ]
+ }
+}

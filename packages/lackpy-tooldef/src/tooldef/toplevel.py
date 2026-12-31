@@ -48,6 +48,33 @@ def value_form(n):
     return False
 
 
+TYPE_HEADS_ANN = {"list", "dict", "Literal", "Annotated", "Stream", "Result"}
+
+
+def type_form(n):
+    """True when n is a type annotation: a name, None, list[T], dict[str, T], Literal[constants], Annotated[T, P(...)], Stream[T],
+    Result[T], or `T | U`. A string is refused everywhere except as a constant inside Literal[...] (the run time once ran it)."""
+    if isinstance(n, ast.Constant):
+        return n.value is None
+    if isinstance(n, ast.Name):
+        return not (n.id.startswith("__") and n.id.endswith("__"))
+    if isinstance(n, ast.BinOp):
+        return isinstance(n.op, ast.BitOr) and type_form(n.left) and type_form(n.right)
+    if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id in TYPE_HEADS_ANN \
+            and not isinstance(n.slice, ast.Slice):
+        h, sl = n.value.id, n.slice
+        els = sl.elts if isinstance(sl, ast.Tuple) else [sl]
+        if h == "Literal":
+            return all(isinstance(e, ast.Constant) or (isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub)
+                                                        and isinstance(e.operand, ast.Constant)) for e in els)
+        if h == "dict":
+            return len(els) == 2 and isinstance(els[0], ast.Name) and els[0].id == "str" and type_form(els[1])
+        if h == "Annotated":
+            return len(els) >= 2 and type_form(els[0]) and all(isinstance(e, ast.Call) and _call_ok(e, VALUE_CALLS) for e in els[1:])
+        return not isinstance(sl, ast.Tuple) and type_form(sl)
+    return False
+
+
 def _call_ok(n, names):
     return isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names and all(value_form(a) for a in n.args) \
         and all(k.arg is not None and value_form(k.value) for k in n.keywords)
@@ -102,7 +129,7 @@ def check_toplevel(tree):
                     continue
                 if isinstance(b, ast.Pass):
                     continue
-                if isinstance(b, ast.AnnAssign) and isinstance(b.target, ast.Name) and value_form(b.annotation) \
+                if isinstance(b, ast.AnnAssign) and isinstance(b.target, ast.Name) and type_form(b.annotation) \
                         and (b.value is None or value_form(b.value)):
                     continue
                 bad(b, f"class {st.name}: only annotated fields with value forms are allowed in a record body")
@@ -112,12 +139,12 @@ def check_toplevel(tree):
                 bad(st, f"def {st.name}: needs decorators from tool, fn, scope, adapter, <service>.op, <service>.adapter, with value forms")
             a = st.args
             for arg in a.posonlyargs + a.args + a.kwonlyargs + [x for x in (a.vararg, a.kwarg) if x]:
-                if arg.annotation is not None and not value_form(arg.annotation):
+                if arg.annotation is not None and not type_form(arg.annotation):
                     bad(arg, f"def {st.name}: the annotation of {arg.arg!r} is not a type form")
             for d in a.defaults + [x for x in a.kw_defaults if x is not None]:
                 if not value_form(d):
                     bad(d, f"def {st.name}: a default is not a literal or setting(...)")
-            if st.returns is not None and not value_form(st.returns):
+            if st.returns is not None and not type_form(st.returns):
                 bad(st.returns, f"def {st.name}: the return annotation is not a type form")
         else:
             bad(st, f"a {type(st).__name__} statement")

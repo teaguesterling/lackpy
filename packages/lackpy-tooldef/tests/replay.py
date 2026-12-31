@@ -68,18 +68,33 @@ class ReplaySvc:
         return r["status"], dec(r["body"])
 
 
+class Down(Exception):
+    """What a store binding raises: `tooldef_kind` is the kind of the failure (offline, sealed, ...)."""
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.tooldef_kind = kind
+
+
 class MemStore:
-    """The in-memory store binding: values by name. A list store is a list."""
-    def __init__(self, before):
+    """The in-memory store binding: values by name. A list store is a list. `fail` = {"kind", "message", "ops"} makes those ops raise."""
+    def __init__(self, before, fail=None):
         self.data = json.loads(json.dumps(before))
+        self.fail = fail
+
+    def _down(self, op):
+        if self.fail and op in self.fail["ops"]:
+            raise Down(self.fail["kind"], self.fail.get("message", "down"))
 
     def get(self, name, per, is_list):
+        self._down("get")
         return self.data.get(name)
 
     def set(self, name, per, value, is_list):
+        self._down("set")
         self.data[name] = json.loads(json.dumps(value))
 
     def append(self, name, per, item):
+        self._down("append")
         self.data.setdefault(name, []).append(json.loads(json.dumps(item)))
 
 
@@ -113,7 +128,7 @@ def replay(ex, m=None, direct=False):
     log, clock = [], Clock()
     svc = ReplaySvc(ex["replies"], log)
     ad = SimpleNamespace(**{n: adapter(s, n, log) for n, s in ex["adapters"].items()})
-    store = None if ex.get("no_store") else MemStore(ex.get("store_before", {}))
+    store = None if ex.get("no_store") else MemStore(ex.get("store_before", {}), ex.get("store_fail"))
     if "today" in ex:
         import datetime
         today = datetime.date.fromisoformat(ex["today"])
@@ -140,6 +155,21 @@ def replay(ex, m=None, direct=False):
     return out
 
 
+def same(a, b, rel=1e-9):
+    """Equal as JSON, except that a float compares with a relative tolerance (R85.7). Two ints in the safe range compare with ==."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, int) and isinstance(b, int) and abs(a) <= 2**53 - 1 and abs(b) <= 2**53 - 1:
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b or abs(a - b) <= rel * max(abs(a), abs(b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k], rel) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same(x, y, rel) for x, y in zip(a, b))
+    return a == b
+
+
 def check(ex, got):
     """Compare a replay result with the example's expectation. Only the keys the example names are compared.
     A fail compares its kind, and its status and message when the example gives them."""
@@ -153,7 +183,7 @@ def check(ex, got):
                 for fk, fv in v.items():
                     if f.get(fk) != fv:
                         errs.append(f"fail.{fk}: want {fv!r}, got {f.get(fk)!r}")
-        elif got.get(k) != v:
+        elif not same(got.get(k), v):
             errs.append(f"{k}: want {v!r}, got {got.get(k)!r}")
     if "json" in want and "fail" in got:
         errs.append(f"expected a result, got fail {got['fail']}")

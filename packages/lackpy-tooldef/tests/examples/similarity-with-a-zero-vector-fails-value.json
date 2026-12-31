@@ -1,0 +1,52 @@
+{
+ "name": "similarity-with-a-zero-vector-fails-value",
+ "file": "similarity",
+ "tool": "similarity",
+ "params": {
+  "a": "x",
+  "b": "y"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "nomic-embed-text",
+      "embeddings": [
+       [
+        0,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "value"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "x",
+      "y"
+     ]
+    }
+   }
+  ]
+ }
+}

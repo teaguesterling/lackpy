@@ -130,7 +130,7 @@ def t(x: int) -> int:
     ("while True:\n        pass\n    return 1", "refused"),
     ("try:\n        pass\n    except Exception:\n        pass\n    return 1", "refused"),
     ("f = lambda: 1\n    return 1", "refused"),
-    ("return x / 2", "refused"),
+    ("return x ** 2", "refused"),               # R85.7: / is allowed and gives a float; ** stays refused
     ("xs = [1, 2]\n    xs.append(3)\n    return 1", "refused"),
     ("xs = [1, 2]\n    return xs[0:1]", "refused"),
 ])
@@ -150,3 +150,24 @@ def t(x: int) -> int:
 # --- all ten files ---------------------------------------------------------------------
 def test_fits_passes_check():
     assert check(load_file(FIT / "fits.py")) == []
+
+
+@pytest.mark.parametrize("call, ok", [('fail("k", "m")', True), ('fail("k", "m", status=404)', True), ('fail("k")', True),
+                                      ('fail("k", "m", 404)', False), ('fail("k", "m", code=1)', False), ('fail("k", "m", status=1, x=2)', False)])
+def test_fail_takes_a_kind_a_message_and_the_keyword_status(call, ok):
+    src = f"from tooldef import tool, fail\n@tool\ndef t(x: int) -> int:\n    if x > 0:\n        {call}\n    return x\n"
+    assert ("fail-form" not in {d.rule for d in check(load_source(src))}) is ok
+
+
+def test_done_is_for_an_sse_stream_only():
+    head = "from tooldef import service, Record, Stream, post\nsvc = service('s', bases={'a': '/x'})\nclass C(Record):\n    n: int = 0\n"
+    op = head + "@svc.op\ndef s() -> Stream[C]:\n    return post('a', '/x', stream=%s, done='end')\n"
+    assert "op-stream" not in {d.rule for d in check(load_source(op % "'sse'"))}
+    assert "op-stream" in {d.rule for d in check(load_source(op % "'ndjson'"))}
+
+
+@pytest.mark.parametrize("body", ['return f"{a / b}"', "return xs[a / b]", "return str(a / b)"])
+def test_a_float_is_refused_in_an_f_string_and_as_an_index_but_not_as_str(body):
+    """R85.7 keeps R23: a float does not enter a string or an index."""
+    src = f"from tooldef import tool\n@tool\ndef t(a: int, b: int, xs: list[str]) -> str:\n    {body}\n"
+    assert bool(check(load_source(src))) is not body.startswith("return str")

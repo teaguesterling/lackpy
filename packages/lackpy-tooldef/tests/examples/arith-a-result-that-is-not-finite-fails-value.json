@@ -1,0 +1,16 @@
+{
+ "name": "arith-a-result-that-is-not-finite-fails-value",
+ "file": "arith",
+ "tool": "squared",
+ "params": {
+  "x": 1e+200
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "value"
+  },
+  "log": []
+ }
+}

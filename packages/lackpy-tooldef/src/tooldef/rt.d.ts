@@ -11,6 +11,9 @@ export declare class StoreError extends Error {
 /** The analogue of Python's IndexError: run() turns it into a ToolFail of kind `index`. attempt() does not catch it. */
 export declare class PyIndexError extends Error {
 }
+/** The analogue of Python's ZeroDivisionError (R79) and of a result out of range (R80): run() turns it into a ToolFail of kind `value`. */
+export declare class PyValueError extends Error {
+}
 export interface Part {
     data: Uint8Array;
     filename: string | null;
@@ -72,7 +75,20 @@ export declare function contains(c: any, x: any): boolean;
 export declare function repr(v: any): string;
 export declare function str(v: any): string;
 export declare function len(x: any): number;
+export declare function div(a: number, b: number): number;
+export declare function sqrt(x: number): number;
 export declare function add(a: any, b: any): any;
+/** R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1. `spec` is [index, form]. */
+export declare function checkArgs(kw: any[], spec: [number, string][]): void;
+export declare const iadd: (a: number, b: number) => number;
+export declare const iminus: (a: number, b: number) => number;
+export declare const imul: (a: number, b: number) => number;
+export declare const isum: (xs: number[]) => number;
+export declare const fadd: (a: number, b: number) => number;
+export declare const fminus: (a: number, b: number) => number;
+export declare const fmul: (a: number, b: number) => number;
+export declare const fsum: (xs: number[]) => number;
+export declare function minus(a: number, b: number): number;
 export declare function mul(a: any, b: any): any;
 export declare function floordiv(a: number, b: number): number;
 export declare function mod(a: number, b: number): number;
@@ -90,6 +106,10 @@ export interface Entry {
     value: any;
 }
 export declare function entries(d: Record<string, any>): Entry[];
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
+ *  bidirectional override is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+export declare function untrustedText(s: string): string;
+export declare function json_int(v: any): number | null;
 export declare function enumerate(xs: any[]): [number, any][];
 export declare function zip(...xs: any[][]): any[][];
 export declare function range(a: number, b?: number, step?: number): number[];
@@ -136,6 +156,8 @@ export interface RecDef {
     name: string;
     fields: FieldDef[];
 }
+/** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
+export declare function toBody(v: any): any;
 /** A record: every declared field, defaults applied. A missing required field is a TypeError, as in Python. */
 export declare function mkRec(def: RecDef, kw: Record<string, any>): any;
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
@@ -155,13 +177,15 @@ export declare class StoreDecl {
     schema: Schema;
     def: unknown;
     per: string | null;
+    bestEffort: boolean;
     isList: boolean;
-    constructor(name: string, schema: Schema, def: unknown, per: string | null);
+    constructor(name: string, schema: Schema, def: unknown, per: string | null, bestEffort?: boolean);
 }
 export declare class Bound {
     private decl;
     private binding;
-    constructor(decl: StoreDecl, binding: StoreBinding | null | undefined);
+    private note?;
+    constructor(decl: StoreDecl, binding: StoreBinding | null | undefined, note?: ((text: string) => void) | undefined);
     private run;
     get(): Promise<any>;
     set(value: any): Promise<void>;
@@ -172,6 +196,7 @@ export declare class Ctx {
     adapters: any;
     errors: Record<number, string>;
     timeout: number;
+    errorText: string | null;
     flags: Flag[];
     notes: string[];
     settings: Record<string, unknown>;
@@ -179,7 +204,7 @@ export declare class Ctx {
     sleep: (s: number) => void | Promise<void>;
     stores: StoreBinding | null | undefined;
     today: string | null;
-    constructor(svc: Svc, adapters: any, opts: RunOptions, errors: Record<number, string>, timeout: number);
+    constructor(svc: Svc, adapters: any, opts: RunOptions, errors: Record<number, string>, timeout: number, errorText?: string | null);
     iso_date(daysAgo?: number): string;
     flag(kind: string, message: string): void;
     note(text: string): void;

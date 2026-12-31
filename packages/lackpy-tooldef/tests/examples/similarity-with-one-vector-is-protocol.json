@@ -1,0 +1,48 @@
+{
+ "name": "similarity-with-one-vector-is-protocol",
+ "file": "similarity",
+ "tool": "similarity",
+ "params": {
+  "a": "x",
+  "b": "y"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/embed",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "nomic-embed-text",
+      "embeddings": [
+       [
+        1,
+        0
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/embed",
+    "json": {
+     "model": "nomic-embed-text",
+     "input": [
+      "x",
+      "y"
+     ]
+    }
+   }
+  ]
+ }
+}

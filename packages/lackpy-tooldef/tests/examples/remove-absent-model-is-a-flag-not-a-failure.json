@@ -1,0 +1,45 @@
+{
+ "name": "remove-absent-model-is-a-flag-not-a-failure",
+ "file": "remove",
+ "tool": "remove",
+ "params": {
+  "name": "nope"
+ },
+ "replies": [
+  {
+   "method": "DELETE",
+   "path": "/delete",
+   "replies": [
+    {
+     "status": 404,
+     "body": {
+      "error": "model 'nope' not found"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "name": "nope",
+   "removed": false
+  },
+  "flags": [
+   {
+    "kind": "absent",
+    "message": "nope is not installed"
+   }
+  ],
+  "notes": [],
+  "log": [
+   {
+    "method": "DELETE",
+    "path": "/delete",
+    "json": {
+     "model": "nope"
+    }
+   }
+  ]
+ }
+}

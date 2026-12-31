@@ -1,0 +1,17 @@
+{
+ "name": "arith-floor-division-by-zero-fails-value",
+ "file": "arith",
+ "tool": "quotient",
+ "params": {
+  "a": 1,
+  "b": 0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "value"
+  },
+  "log": []
+ }
+}

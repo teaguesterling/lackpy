@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from .toplevel import check_toplevel
 
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
-                 "iso_date", "enumerate", "entries", "coalesce"}
+                 "iso_date", "enumerate", "entries", "coalesce", "json_int", "sqrt"}
 STMT_FUNCS = {"fail", "flag", "note", "emit"}          # statement-level forms
 SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
@@ -167,6 +167,15 @@ def parse_type(n):
     return Ty("name", ast.unparse(n)), {}
 
 
+def int_arg_form(text):
+    """The declared type of a tool parameter as text -> "int" or "list[int]" (an `| None` is allowed), else None. R98 F4: those
+    arguments are checked against the safe range at the call."""
+    t = (text or "").replace(" ", "")
+    for tail in ("|None",):
+        t = t[:-len(tail)] if t.endswith(tail) else t
+    return t if t in ("int", "list[int]") else None
+
+
 def params_of(fn):
     """FunctionDef -> list of (name, Ty, default node or None, meta)."""
     a = fn.args
@@ -242,7 +251,8 @@ def safe_type(text, known=()):
             if not (n.value is None or type(n.value) in (str, int)):
                 return False
         elif isinstance(n, ast.BinOp):
-            if not isinstance(n.op, ast.BitOr):
+            none = lambda x: isinstance(x, ast.Constant) and x.value is None
+            if not isinstance(n.op, ast.BitOr) or not (none(n.left) or none(n.right)):      # 4.6, R81: no union other than T | None
                 return False
         elif not isinstance(n, (ast.Expression, ast.Subscript, ast.Tuple, ast.Load, ast.BitOr)):
             return False
@@ -285,7 +295,7 @@ def unsafe_op_expr(node, names):
 # ---- names a generated module already uses: a definition may not take one ----------------------------------------
 def _rt_names():
     import builtins
-    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_UNSET", "_PARAMS", "TOOL", "run", "ctx"}
+    out = set(dir(builtins)) | {"_ERRORS", "_TIMEOUT", "_ERROR_TEXT", "_UNSET", "_PARAMS", "TOOL", "run", "ctx"}
     for st in ast.parse(pathlib.Path(__file__).with_name("rt.py").read_text()).body:
         if isinstance(st, (ast.FunctionDef, ast.ClassDef)):
             out.add(st.name)
@@ -301,7 +311,7 @@ FREE_BUILTINS = {"list", "dict", "tuple", "bool", "float", "range", "sorted", "a
 
 
 # ---- stores: one kind, get / set / append ------------------------------------------------
-STORE_OPS = {"get": ("read", 0), "set": ("control", 1), "append": ("control", 1)}      # op -> (effect, argument count)
+STORE_OPS = {"get": ("read", 0), "set": ("control", 1), "append": ("control", 1)}      # op -> (kind, argument count); the first is not an effect (R78)
 
 
 def store_info(d):
@@ -339,7 +349,8 @@ def op_effect(d):
 
 
 def effect_of(defs, name, _seen=None):
-    """Highest effect of the ops and adapters a definition calls. None if it calls nothing effectful."""
+    """Highest effect of the ops and adapters a definition calls. None if it calls nothing effectful.
+    A store is not a device, so a store call adds nothing (R78)."""
     _seen = _seen if _seen is not None else set()
     d = defs.get(name)
     if d is None or name in _seen:
@@ -353,9 +364,6 @@ def effect_of(defs, name, _seen=None):
     for c in calls_in(d.node):
         n = callee(c)
         e = effect_of(defs, n, _seen) if n else None
-        sc = store_call(defs, c)
-        if sc and sc[1] in STORE_OPS:
-            e = STORE_OPS[sc[1]][0]
         if e is not None and (best is None or EFFECT_ORDER[e] > EFFECT_ORDER[best]):
             best = e
     if d.kind == "scope" or d.kind == "tool":

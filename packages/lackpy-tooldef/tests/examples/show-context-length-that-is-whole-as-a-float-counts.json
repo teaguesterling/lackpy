@@ -1,0 +1,57 @@
+{
+ "name": "show-context-length-that-is-whole-as-a-float-counts",
+ "file": "show",
+ "tool": "show",
+ "params": {
+  "name": "m"
+ },
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/show",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "template": "a\nb",
+      "details": {
+       "family": "llama",
+       "parameter_size": "3B",
+       "quantization_level": "Q4"
+      },
+      "capabilities": [
+       "completion"
+      ],
+      "model_info": {
+       "llama.context_length": 8192.0
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "json": {
+   "name": "m",
+   "family": "llama",
+   "params": "3B",
+   "quant": "Q4",
+   "capabilities": [
+    "completion"
+   ],
+   "can_embed": false,
+   "template_lines": 2,
+   "context_length": 8192
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/show",
+    "json": {
+     "model": "m"
+    }
+   }
+  ]
+ }
+}
