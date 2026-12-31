@@ -125,6 +125,7 @@ export declare function int(x: any): number;
 export declare const float: (x: any) => number;
 export declare const bool: (x: any) => boolean;
 export declare const list: (xs: any) => any[];
+/** Python str.strip. By index steps, not by an end-anchored regex: that is quadratic on a long run of white space (rule 3.3.2.3). */
 export declare const strip: (s: string) => string;
 export declare const lower: (s: string) => string;
 export declare const startswith: (s: string, p: string) => boolean;

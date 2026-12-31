@@ -56,7 +56,7 @@ td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8
 # jq cannot hold a lone surrogate, so U+D800 to U+DFFF never reaches the list. The same filter runs in the decoder.
 TD_CLEAN='def clean: [[0,31],[127,159],[173,173],[847,847],[1536,1541],[1564,1564],[1757,1757],[1807,1807],[2192,2193],[2274,2274],[4447,4448],[6158,6158],[8203,8207],[8232,8238],[8288,8303],[12644,12644],[55296,63743],[64976,65007],[65039,65039],[65279,65279],[65529,65531],[65534,65535],[69821,69821],[69837,69837],[78896,78911],[113824,113827],[119155,119162],[131070,131071],[196606,196607],[262142,262143],[327678,327679],[393214,393215],[458750,458751],[524286,524287],[589822,589823],[655358,655359],[720894,720895],[786430,786431],[851966,851967],[917502,917503],[917505,917505],[917536,917631],[983038,1114111]] as $r | .[0:500] | explode | map(. as $c | if any($r[]; $c >= .[0] and $c <= .[1]) then 65533 else . end) | implode; '
 td_clean() {                 # text -> TD_R: cut to 500 code points and cleaned (a trailing newline is kept: the x guards it)
-  TD_R=$(jq -nj --arg s "$1" "$TD_CLEAN"'$s | clean'; printf x); TD_R=${TD_R%x}
+  TD_R=$(printf '%s' "$1" | jq -Rsj "$TD_CLEAN"'clean'; printf x); TD_R=${TD_R%x}
 }
 td_first() {                 # text -> TD_R: trimmed of U+0009 to U+000D and U+0020, the part before the first U+000A, at most 200 code points
   # The text goes in on stdin: a 1 MB text as one --arg is refused by the kernel (128 KB for one argument). The trim looks for the first and the last
@@ -77,7 +77,11 @@ td_q() {                     # percent-encode as Python quote(safe=""): jq 1.6 l
 }
 td_jqs() { local_p=$1; shift; TD_R=$(jq -nj "$local_p" "$@"; printf x); TD_R=${TD_R%x}; }
 td_len() { td_jqs '$s|length' --arg s "$1"; }
-td_strip() { td_jqs '$s|sub("^\\s+";"")|sub("\\s+$";"")' --arg s "$1"; }
+td_strip() {                 # text -> TD_R: without the white space at both ends; the text goes in on stdin, and no regex has an end anchor (3.3.2.3, 14.3.22)
+  TD_R=$(printf '%s' "$1" | jq -Rsj 'explode as $c | ($c | length) as $n
+    | def keep: ($c[.] | (. < 9 or . > 13) and . != 32 and . != 133 and . != 160 and . != 5760 and (. < 8192 or . > 8202) and . != 8232 and . != 8233 and . != 8239 and . != 8287 and . != 12288);
+    (first(range(0; $n) | select(keep)) // $n) as $a | (first(range($n - 1; $a - 1; -1) | select(keep)) // ($a - 1)) as $b | $c[$a:$b + 1] | implode'; printf x); TD_R=${TD_R%x}
+}
 td_split() {                 # text sep -> TD_L; split of the empty text is one empty item, as in Python
   if [ -z "$1" ]; then TD_L=(""); return 0; fi
   TD_O=$(jq -nj --arg s "$1" --arg d "$2" '$s|split($d)|.[]|(.,"\u001f")'; printf x); TD_O=${TD_O%x}

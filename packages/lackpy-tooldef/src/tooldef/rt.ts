@@ -364,7 +364,15 @@ export const list = (xs: any): any[] => (typeof xs === "string" ? Array.from(xs)
 // str methods. Whitespace is Python's set, not JavaScript's.
 const WS = "\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const WS_RUN = new RegExp(`[${WS}]+`);
-export const strip = (s: string): string => s.replace(new RegExp(`^[${WS}]+|[${WS}]+$`, "g"), "");
+const isWs = (c: number): boolean => (c >= 9 && c <= 13) || (c >= 0x1c && c <= 0x20) || c === 0x85 || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
+  || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;     // the set of WS above
+/** Python str.strip. By index steps, not by an end-anchored regex: that is quadratic on a long run of white space (rule 3.3.2.3). */
+export const strip = (s: string): string => {
+  let a = 0, b = s.length;
+  while (a < b && isWs(s.charCodeAt(a))) a++;
+  while (b > a && isWs(s.charCodeAt(b - 1))) b--;
+  return s.slice(a, b);
+};
 export const lower = (s: string): string => s.toLowerCase();
 export const startswith = (s: string, p: string): boolean => s.startsWith(p);
 export const endswith = (s: string, p: string): boolean => s.endsWith(p);
