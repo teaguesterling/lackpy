@@ -479,7 +479,7 @@ class Ctx:
             if hit is not None:
                 body = body[hit]
             elif not unwrap_optional:
-                raise ToolFail("protocol", f"{path}: none of {keys} in the reply")
+                raise ToolFail("protocol", untrusted_text(f"{path}: none of {keys} in the reply"))
         return decode(returns, body, path)
 
     def _events(self, events, returns, done, stream="sse"):

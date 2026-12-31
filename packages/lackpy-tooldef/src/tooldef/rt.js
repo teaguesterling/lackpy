@@ -671,7 +671,7 @@ export class Ctx {
             if (hit !== undefined)
                 body = body[hit];
             else if (!o.unwrap_optional)
-                throw new ToolFail("protocol", `${path}: none of ${repr(keys)} in the reply`);
+                throw new ToolFail("protocol", untrustedText(`${path}: none of ${repr(keys)} in the reply`));
         }
         return decode(returns, body, path);
     }

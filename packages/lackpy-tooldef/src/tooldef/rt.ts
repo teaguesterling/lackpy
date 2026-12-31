@@ -640,7 +640,7 @@ export class Ctx {
       const keys = typeof o.unwrap === "string" ? [o.unwrap] : o.unwrap;
       const hit = keys.find((k) => body !== null && typeof body === "object" && !Array.isArray(body) && has(body, k));
       if (hit !== undefined) body = body[hit];
-      else if (!o.unwrap_optional) throw new ToolFail("protocol", `${path}: none of ${repr(keys)} in the reply`);
+      else if (!o.unwrap_optional) throw new ToolFail("protocol", untrustedText(`${path}: none of ${repr(keys)} in the reply`));
     }
     return decode(returns, body, path);
   }
