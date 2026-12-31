@@ -1,0 +1,100 @@
+{
+ "name": "adapter-a-foreign-exception-text-is-cleaned",
+ "file": "asr",
+ "tool": "asr",
+ "params": {
+  "audio": "a.wav",
+  "timestamps": true
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "asr"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "asr"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/asr/recognize",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "channel": {
+       "alternatives": [
+        {
+         "transcript": "hello"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "status": 500,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {
+    "tts": true,
+    "asr": true,
+    "fast": true
+   },
+   "default": false
+  },
+  "model_roles": {
+   "by_arg": {
+    "tts": [
+     "tts"
+    ],
+    "asr": [
+     "asr"
+    ],
+    "fast": [
+     "fast"
+    ]
+   },
+   "default": []
+  },
+  "device_lock": {
+   "scope": true
+  },
+  "pcm16_windows": {
+   "raises": "boom\u001b[31m\u202e\u200bx\nsecond line"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter pcm16_windows failed: boom\ufffd[31m\ufffd\ufffdx"
+  },
+  "log": []
+ }
+}

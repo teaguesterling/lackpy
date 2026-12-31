@@ -1,0 +1,31 @@
+{
+ "name": "probe-clean-set-unassigned-code-points-stay-in-a-timeout-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "error": "timeout",
+     "message": "a\u0378b\udb40\udc80b\u0fffb\uf900b"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout",
+   "message": "a\u0378b\udb40\udc80b\u0fffb\uf900b"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}

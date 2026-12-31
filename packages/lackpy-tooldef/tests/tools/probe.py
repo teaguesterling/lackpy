@@ -16,3 +16,12 @@ def table() -> dict[str, int]:
 def double(a: float) -> float:
     """Twice a."""
     return a + a
+
+@probe.op
+def item_op(name: str) -> dict[str, int]:
+    return get("api", f"/item/{name}", unwrap="data")
+
+@tool
+def item(name: str) -> dict[str, int]:
+    """Counts of one item."""
+    return item_op(name)

@@ -1,0 +1,31 @@
+{
+ "name": "probe-clean-set-format-characters-in-a-timeout-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "error": "timeout",
+     "message": "a\u00adb\u0600b\u0605b\u06ddb\u070fb\u0890b\u08e2b\u180eb\u2060b\u2064b\u2065b\u206fb\ufeffb\ufff9b\ufffbb\ud804\udcbdb\ud804\udccdb\ud80d\udc30b\ud80d\udc3fb\ud82f\udca0b\ud834\udd73b\udb40\udc01b\udb40\udc20b\udb40\udc41b\udb40\udc7fb"
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "timeout",
+   "message": "a\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb\ufffdb"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}

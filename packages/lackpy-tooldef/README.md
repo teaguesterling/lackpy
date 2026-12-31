@@ -25,7 +25,8 @@ tools. The front end reads the file with `ast`, never imports or runs it, and ch
   `columns=[...]`, a list of fields of its returned record. A surface may ignore every hint. `describe` emits them under `display`.
 - **Settings (R94).** `class X(Settings)` with fields `Annotated[T, S("name", env="NAME")] = literal`; a tool, helper or scope
   takes one as a parameter of that class. `setting(...)` is withdrawn. The `env` value is a hint that names a source. The language
-  has no environment access. A surface that has an environment does a plain lookup.
+  has no environment access. A surface that has an environment does a plain lookup. A host that resolves an `env=` hint needs an
+  allowlist of the names it may read: tooldef reads no environment, and a hint is only a name that a source file wrote.
 - **State.** One kind: `store("name", T, default=..., per=service)`, with `get()`, `set(v)` and, on a list type,
   `append(x)`. `describe` lists each store a tool uses, and the ops it calls.
 - **`best_effort=True`** is for a list store only. A failed `append` then becomes a note and the tool continues. A failed
