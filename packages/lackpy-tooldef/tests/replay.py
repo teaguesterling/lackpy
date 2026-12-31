@@ -64,7 +64,7 @@ class ReplaySvc:
         n = self.count[key] = self.count.get(key, 0) + 1
         r = replies[min(n, len(replies)) - 1]
         if "error" in r:
-            raise {"unreachable": ConnectionRefusedError, "timeout": TimeoutError}[r["error"]](f"{method} {path}")
+            raise {"unreachable": ConnectionRefusedError, "timeout": TimeoutError}[r["error"]](r.get("message", f"{method} {path}"))
         return r["status"], dec(r["body"])
 
 

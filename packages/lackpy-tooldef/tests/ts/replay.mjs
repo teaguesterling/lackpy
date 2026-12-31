@@ -41,7 +41,7 @@ class ReplaySvc {
     this.count.set(key, n);
     const r = replies[Math.min(n, replies.length) - 1];
     if (r.error) {
-      const e = new Error(`${req.method} ${req.path}`);
+      const e = new Error(r.message ?? `${req.method} ${req.path}`);
       e.name = r.error === "timeout" ? "TimeoutError" : "Error";
       throw e;
     }

@@ -1,0 +1,33 @@
+{
+ "name": "probe-a-dict-key-with-control-and-bidi-characters-is-cleaned-in-the-protocol-message",
+ "file": "probe",
+ "tool": "table",
+ "params": {},
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/table",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "a\u001b[31m\u202eb": "x"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "protocol",
+   "message": "reply.a\ufffd[31m\ufffdb: expected int, got str"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/table"
+   }
+  ]
+ }
+}
