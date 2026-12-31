@@ -167,7 +167,23 @@ def test_split_of_a_text_or_separator_with_the_field_separator_fails_protocol(tm
 
 # ---- 3. through generated tool files ------------------------------------------------------------------------------
 SRC = '''
-from tooldef import tool, fn, attempt, fail, flag, note, pad
+from tooldef import tool, fn, adapter, attempt, fail, flag, note, pad, store
+@adapter(effect="read", errors=set())
+def shout(text: str) -> str:
+    ...
+@adapter(effect="read", errors=set())
+def shouts(text: str) -> list[str]:
+    ...
+saved = store("saved", list[str], default=[])
+@tool
+def viaad(text: str) -> str:
+    return shout(text)
+@tool
+def viaads(text: str) -> list[str]:
+    return shouts(text)
+@tool
+def stored() -> list[str]:
+    return saved.get()
 @fn
 def inner(text: str) -> int:
     return len(text)
@@ -291,3 +307,25 @@ def test_a_generated_tool_whose_jq_fails_ends_with_a_fail_value_and_no_result(lv
     got = run_failing(lv, tmp_path, tool, params, match, mode)
     assert got.get("fail", {}).get("kind") == "value" and "json" not in got, (tool, mode, str(got)[:300])
     assert (tmp_path / "root" / tool / "rc").read_text().strip() != "0"
+
+
+# ---- 4 (continued). an adapter result and a stored value with U+001F ----------------------------------------------------
+@needs_jq
+def test_an_adapter_result_or_a_stored_value_with_the_field_separator_fails_protocol(lv, tmp_path):
+    ex = ex_of(lv, "ad", "viaad", {"text": "x"}, [], adapters={"shout": {"returns": "a" + US + "b"}})
+    assert run_one(lv, tmp_path / "a", ex)["fail"]["kind"] == "protocol"
+    ex = ex_of(lv, "ads", "viaads", {"text": "x"}, [], adapters={"shouts": {"returns": ["ok", "a" + US + "b"]}})
+    assert run_one(lv, tmp_path / "b", ex)["fail"]["kind"] == "protocol"
+    ex = ex_of(lv, "st", "stored", {}, [], store_before={"saved": ["a" + US + "b"]})
+    assert run_one(lv, tmp_path / "c", ex)["fail"]["kind"] == "protocol"
+    ex = ex_of(lv, "ok", "viaad", {"text": "x"}, [], adapters={"shout": {"returns": "fine"}})
+    assert run_one(lv, tmp_path / "d", ex)["json"] == "fine"                                 # the same tool, without U+001F, runs
+
+
+# ---- 6. curl: an address over 128 KB is unreachable ---------------------------------------------------------------------
+@needs_jq
+@pytest.mark.skipif(not shutil.which("curl"), reason="needs curl")
+def test_a_request_path_over_128_kb_is_unreachable(tmp_path):
+    for n in (200_000, 20):
+        done, out = bash(f'td_base() {{ TD_BASE=$1; }}; td_auth() {{ TD_SECRET=; }}; tooldef_http GET http://127.0.0.1:9 "/$a" "" "" 5 | head -1 > "$OUT"', sub(tmp_path, str(n)), a="p" * n)
+        assert out == "E unreachable\n", (n, out, done.stderr[:200])      # a closed local port: the short path is unreachable too; the long one is not a crash or a success

@@ -167,7 +167,7 @@ td_setting() {               # name type default-json env-is-set env-value -> TD
 tooldef_clock() { date +%s; }
 tooldef_today() { jq -nr 'now | localtime | strftime("%Y-%m-%d")'; }      # local date; a test replaces it. No `date`: GNU and BSD differ (14.3.16)
 td_isodate() {               # days-ago -> TD_R: YYYY-MM-DD, counted from noon so a day is a day
-  local_d=$(tooldef_today) && [ -n "$local_d" ] || { td_hard value "the date of today could not be read"; return 1; }
+  local_d=$(tooldef_today) && [ -n "$local_d" ] || { td_hard value "the clock could not be read"; return 1; }
   td_jr "$local_d" --argjson n "$1" '(($s + "T12:00:00Z") | fromdate) - ($n * 86400) | strftime("%Y-%m-%d") | (., "\u001f")'
 }
 tooldef_sleep() { sleep "$1"; }
