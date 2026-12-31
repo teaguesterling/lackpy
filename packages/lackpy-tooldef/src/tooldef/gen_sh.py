@@ -13,7 +13,7 @@ import ast, json, pathlib, re
 from .ir import dict_to_node
 
 RT_SH = pathlib.Path(__file__).with_name("rt.sh").read_text()
-IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$")        # no double underscore: the generator joins names with it
+IDENT = re.compile(r"[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*")        # no double underscore: the generator joins names with it
 INT_MAX = 2 ** 53 - 1
 
 
@@ -874,7 +874,7 @@ class Gen:
         if ty not in (("str",), ("int",), ("bool",)):
             raise Refuse(f"a settings field of type {f['type']}")
         env = f["env"]
-        if env is not None and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", env):
+        if env is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env):
             raise Refuse("an environment variable name")
         default = self.lit_py(dict_to_node(f["default"]))
         ev = f'"${{{env}+1}}" "${{{env}-}}"' if env else '"" ""'           # set or not, then the value: no indirect expansion
@@ -1409,7 +1409,7 @@ class Gen:
         et = ast.literal_eval(ast.unparse(kw["error_text"])) if "error_text" in kw else None
         cases = []
         for b, tpl in bases.items():
-            if not IDENT.match(b) and not re.match(r"^[A-Za-z][A-Za-z0-9]*$", b):
+            if not IDENT.fullmatch(b) and not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", b):
                 raise Refuse(f"base name {b}")
             parts = re.split(r"\{([A-Za-z][A-Za-z0-9]*)\}", tpl)
             word = "".join(sq(p) if i % 2 == 0 else f"${{TOOLDEF_CONFIG_{p}:-}}" for i, p in enumerate(parts))
@@ -1425,7 +1425,7 @@ class Gen:
                 if isinstance(x, ast.Call) and getattr(x.func, "id", "") == "secret":
                     sec = x.args[0].value
         if sec:
-            if not re.match(r"^[A-Za-z][A-Za-z0-9]*$", sec):
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", sec):
                 raise Refuse("a secret name")
             out.append("td_auth() {\n  TD_SECRET=\n"
                        f'  if [ -n "${{TOOLDEF_SECRET_{sec}_FILE:-}}" ]; then TD_SECRET=$(cat "$TOOLDEF_SECRET_{sec}_FILE") || return 1\n'
@@ -1437,14 +1437,14 @@ class Gen:
     def per_fn(self):
         names = sorted({d["per"] for d in self.defs.values() if d["kind"] == "store" and d["per"]})
         for nm in names:
-            if not re.match(r"^[A-Za-z][A-Za-z0-9]*$", nm):
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", nm):
                 raise Refuse("a per= name")
         return "td_per() {\n  TD_PER=\n  case $1 in\n" + "".join(f"    {nm}) TD_PER=${{TOOLDEF_PER_{nm}:-}} ;;\n" for nm in names) + "  esac\n}"
 
 
 def check_names(t):
     def ok(n, what):
-        if not (isinstance(n, str) and IDENT.match(n)):
+        if not (isinstance(n, str) and IDENT.fullmatch(n)):
             raise Refuse(f"{what} name {n!r} is not a plain identifier without a double underscore")
     ok(t["name"], "tool")
     for p in t["params"]:

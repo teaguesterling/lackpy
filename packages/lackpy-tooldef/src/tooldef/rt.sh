@@ -32,7 +32,10 @@ tooldef_requirements() {     # [--install]: name each run-time requirement; inst
     if command -v "$r" >/dev/null 2>&1; then echo "ok       $r: $(command -v "$r")"
     else
       local_missing=1; echo "MISSING  $r: $(td_install_hint "$r")"
-      if [ "${1-}" = "--install" ]; then $(td_install_hint "$r") || echo "failed   $r" >&2; fi
+      if [ "${1-}" = "--install" ]; then       # the installer runs only when the person set TOOLDEF_ALLOW_INSTALL=1 (14.3.23, R110)
+        if [ "${TOOLDEF_ALLOW_INSTALL:-}" = 1 ]; then $(td_install_hint "$r") || echo "failed   $r" >&2
+        else echo "not run  $r: set TOOLDEF_ALLOW_INSTALL=1 to run: $(td_install_hint "$r")"; fi
+      fi
     fi
   done
   if [ -n "${BASH_VERSION:-}" ]; then echo "ok       bash $BASH_VERSION (3.2 or later)"
