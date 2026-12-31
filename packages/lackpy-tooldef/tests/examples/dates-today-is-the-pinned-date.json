@@ -1,0 +1,17 @@
+{
+ "name": "dates-today-is-the-pinned-date",
+ "file": "dates",
+ "tool": "stamp",
+ "params": {
+  "days": 0
+ },
+ "today": "2026-01-07",
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": "2026-01-07",
+  "flags": [],
+  "notes": [],
+  "log": []
+ }
+}

@@ -290,3 +290,20 @@ def test_a_store_name_is_checked_and_a_value_survives_the_file_round_trip(sec, t
         out = json.loads(sh(tmp_path, "keep", json.dumps({"text": v}), env).stdout)
         assert out["json"] == [v]
     assert not canary.exists()
+
+
+@needs_jq
+def test_iso_date_reads_the_clock_with_jq_and_counts_days_in_the_calendar(tmp_path):
+    """Rule 14.3.16: iso_date never calls `date`. With no pinned date it is today's local date (as Python's date.today), and days_ago goes back in the calendar."""
+    import datetime
+    ir = build_tool_ir(load_file(pathlib.Path(FIT) / "dates.py"), "stamp")
+    text = generate_sh(ir)
+    fn = text.split("td_isodate() {")[1].split("\n}")[0]
+    assert not re.search(r"\bdate\b", fn.replace("iso_date", ""))                 # the function names no `date` command
+    (tmp_path / "stamp.sh").write_text(text)
+    for _ in range(3):                                                             # a retry covers a midnight between the two reads
+        before = datetime.date.today()
+        out = json.loads(sh(tmp_path, "stamp", '{"days": 40}', {}).stdout)["json"]
+        if before == datetime.date.today():
+            break
+    assert out == (before - datetime.timedelta(days=40)).isoformat()

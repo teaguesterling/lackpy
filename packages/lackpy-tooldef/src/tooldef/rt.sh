@@ -81,6 +81,10 @@ td_jsonint() {               # Json text -> TD_R (digits) and TD_NONE (1 if not 
 # ---- int arithmetic stays in the safe range (7.2.11, 7.2.12) -----------------------------------------
 td_range() { if [ "$TD_R" -gt 9007199254740991 ] || [ "$TD_R" -lt -9007199254740991 ]; then td_hard value "$TD_R is beyond 2**53 - 1"; return 1; fi; }
 td_add() { TD_R=$(($1+$2)); td_range; }
+td_sumstep() {              # one addition of sum: a partial sum beyond 2**62 fails value, so no 64-bit wrap can reach the final range check (14.3.17).
+  TD_R=$(($1+$2))              # 2**62 is where a partial sum is still exact in 64 bits, each item being at most 2**53 - 1. Rule 14.3.17 says "the safe range";
+  if [ "$TD_R" -gt 4611686018427387904 ] || [ "$TD_R" -lt -4611686018427387904 ]; then td_hard value "a partial sum is beyond 2**62"; return 1; fi
+}
 td_sub() { TD_R=$(($1-$2)); td_range; }
 td_mul() {
   TD_R=$(($1*$2))
@@ -127,6 +131,10 @@ td_setting() {               # name type default-json env-is-set env-value -> TD
   case $TD_R in o*) TD_R=${TD_R#o} ;; e*) tooldef_fail protocol "${TD_R#e}"; return 1 ;; *) tooldef_fail protocol "TOOLDEF_SETTINGS is not JSON"; return 1 ;; esac
 }
 tooldef_clock() { date +%s; }
+tooldef_today() { jq -nr 'now | localtime | strftime("%Y-%m-%d")'; }      # local date; a test replaces it. No `date`: GNU and BSD differ (14.3.16)
+td_isodate() {               # days-ago -> TD_R: YYYY-MM-DD, counted from noon so a day is a day
+  TD_R=$(jq -nr --arg t "$(tooldef_today)" --argjson n "$1" '(($t + "T12:00:00Z") | fromdate) - ($n * 86400) | strftime("%Y-%m-%d")')
+}
 tooldef_sleep() { sleep "$1"; }
 
 # ---- transport (3.6, 10.4). tooldef_http prints "S <status>" or "E timeout [text]" or "E unreachable [text]", then the body. -----------

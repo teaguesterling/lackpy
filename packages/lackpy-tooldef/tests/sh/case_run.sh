@@ -1,6 +1,6 @@
 # Runs one recorded example against a generated shell file. cwd: the case folder. Runs under bash 3.2+ and zsh 5.9, with jq.
 # Files in the folder: tool.sh params.json settings.json routes.json adapters.sh, store/ (before), and the flags no_store, store_fail.json,
-# fake_clock, stream. It writes result.json: the same shape as the Python replay (json or fail, flags, notes, log, store_after, elapsed).
+# fake_clock, stream, env.json (variables to export), today (the pinned date). It writes result.json: the same shape as the Python replay (json or fail, flags, notes, log, store_after, elapsed).
 [ -z "${ZSH_VERSION:-}" ] || emulate -R ksh
 C=${1:-$PWD}; LOG=$C/log.jsonl; SB=$C/store
 export TOOLDEF_NO_MAIN=1
@@ -34,6 +34,8 @@ tooldef_store_append() {
   [ -f "$SB/$1" ] || echo '[]' > "$SB/$1"
   jq -c --argjson i "$3" '. + [$i]' "$SB/$1" > "$SB/$1.tmp" && mv "$SB/$1.tmp" "$SB/$1"
 }
+if [ -f "$C/today" ]; then tooldef_today() { cat "$C/today"; }; fi
+if [ -f "$C/env.json" ]; then for k in $(jq -r 'keys[]' "$C/env.json"); do export "$k=$(jq -r --arg k "$k" '.[$k]' "$C/env.json")"; done; fi
 TOOLDEF_SETTINGS=$(cat "$C/settings.json"); export TOOLDEF_SETTINGS
 tooldef_main "$(cat "$C/params.json")" > "$C/stdout" 2> "$C/stderr"; echo $? > "$C/rc"
 STORE=$(for f in "$SB"/*; do [ -f "$f" ] || continue; jq -c --arg n "${f##*/}" '{($n): .}' "$f"; done | jq -sc 'add // {}')

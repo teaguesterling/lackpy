@@ -1,0 +1,17 @@
+{
+ "name": "dates-a-whole-year-ago-in-a-non-leap-year",
+ "file": "dates",
+ "tool": "stamp",
+ "params": {
+  "days": 365
+ },
+ "today": "2026-03-01",
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": "2025-03-01",
+  "flags": [],
+  "notes": [],
+  "log": []
+ }
+}

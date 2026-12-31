@@ -1,0 +1,17 @@
+{
+ "name": "dates-days-ago-crosses-a-leap-day",
+ "file": "dates",
+ "tool": "stamp",
+ "params": {
+  "days": 1
+ },
+ "today": "2028-03-01",
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": "2028-02-29",
+  "flags": [],
+  "notes": [],
+  "log": []
+ }
+}

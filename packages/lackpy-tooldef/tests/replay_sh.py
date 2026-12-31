@@ -66,6 +66,10 @@ def prepare(ex, root):
         (d / "no_store").write_text("")
     if ex.get("store_fail"):
         (d / "store_fail.json").write_text(json.dumps(ex["store_fail"]))
+    if ex.get("env"):
+        (d / "env.json").write_text(json.dumps(ex["env"]))
+    if ex.get("today"):
+        (d / "today").write_text(ex["today"])
     if ex.get("clock") == "fake":
         (d / "fake_clock").write_text("")
     if tool_ir(ex)["stream"]:

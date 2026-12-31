@@ -248,8 +248,14 @@ Messages from outside text (3.3.2). The error text of a service reply, the cause
 quotes a key are cut to 500 code points; then each C0, DEL and C1 character, each bidirectional override and mark, and each zero-width
 character becomes U+FFFD. It is one `jq` filter (`TD_CLEAN` in `rt.sh`), the same set as `untrusted_text` in `rt.py`.
 
-Settings (R94). A settings class is a record that the entry fills before the tool runs. A class value given in the parameters
-(`{"cfg": {"model": "m"}}`) is used as it is; a field it leaves out takes its default.
+Settings (R94, 14.3.14). A settings class is a record that the entry fills before the tool runs. A class value given in the parameters
+(`{"cfg": {"model": "m"}}`) is used as it is; a field it leaves out takes its default. Otherwise each field is read in this order: the
+environment variable that the `env=` hint names (when it is set), the JSON object in `TOOLDEF_SETTINGS`, the default. A value from the
+environment or the object is checked against the field type (`str`, `int` or `bool`; an environment bool is `true` or `false`), and a
+wrong one is kind `protocol`.
+
+Dates and sums. `iso_date` uses the date functions of `jq`, never `date`; a test pins the day by replacing `tooldef_today`. `sum` checks
+each partial sum against 2**62 and the result against 2**53 - 1, so a 64-bit wrap cannot pass the final check.
 
 Stores. The file binding is `tooldef_store_get|set|append`, under `$TOOLDEF_STATE` or `${XDG_STATE_HOME:-~/.local/state}/tooldef`: `set` writes
 a temp file and renames it, `append` is one write, a list store is one JSON value on each line, folders are 0700 and files 0600. A store
@@ -257,7 +263,7 @@ kept `per=` a service reads the key part from `TOOLDEF_PER_<service>`.
 
 Refused (and listed in the coverage table): a tool that uses a `float` anywhere in its closure (14.3.10), a tool whose `targets` lacks
 `shell`, a tool that calls an adapter with no shell body (pass `adapters=`), a header-only tool, `bytes` (a shell string cannot hold NUL), a
-list nested in a list element that the tool reads, and a built-in with no shell form yet (`iso_date`).
+list nested in a list element that the tool reads.
 
 The example replay has a fourth column, `tests/test_examples_sh.py`: each example of each accepted tool becomes a case folder, a shell runs it
 with a replay transport, and the result is compared with the recorded one. `TOOLDEF_SHELLS="label=command;..."` names the shells (default the host

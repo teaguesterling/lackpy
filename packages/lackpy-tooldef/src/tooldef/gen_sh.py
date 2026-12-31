@@ -228,6 +228,8 @@ class Gen:
         ty = unopt(r.ty)
         for fn, ft, _d in self.fields_of(ty):
             if fn == f:
+                if r.idx is not None and unopt(ft)[0] in ("list", "dict"):
+                    raise Refuse("a list or dict inside a list element has no shell form (14.3.12)")      # decoded and checked, not kept
                 return Ref(ft, r.base + "__" + f, r.idx)
         raise Refuse(f"{ty} has no field {f}")
 
@@ -451,7 +453,10 @@ class Gen:
         m = getattr(self, "x_" + type(n).__name__, None)
         if m is None:
             raise Refuse(f"the construct {type(n).__name__}")
-        return m(n)
+        r = m(n)
+        if r.ty[0] in ("list", "dict", "opt") and unopt(r.ty)[0] in ("list", "dict") and unopt(unopt(r.ty)[1])[0] in ("list", "dict"):
+            raise Refuse("a list of lists or a dict of dicts has no shell form (14.3.12)")
+        return r
 
     def exn(self, n):
         r = self.ex(n)
@@ -797,7 +802,7 @@ class Gen:
                 return self.call_value(n)
             m = getattr(self, "b_" + nm, None)
             if m is None:
-                raise Refuse(f"the built-in {nm}" + (" (GNU and BSD date differ; not lowered)" if nm == "iso_date" else ""))
+                raise Refuse(f"the built-in {nm}" + "")
             return m(n)
         if isinstance(f, ast.Attribute):
             if isinstance(f.value, ast.Name) and self.defs.get(f.value.id, {}).get("kind") == "store":
@@ -979,8 +984,8 @@ class Gen:
                 return t
             i = self.new("_i")
             self.w(f"{i}=0")
-            self.w(f'while [ ${i} -lt ${{#{a.base}[@]}} ]; do {t.base}=$(({t.base}+${{{a.base}[${i}]}})); {i}=$(({i}+1)); done')
-            self.w(f'TD_R=${t.base}; td_range || return 1')          # like Python, only the result is checked (R80)
+            self.w(f'while [ ${i} -lt ${{#{a.base}[@]}} ]; do td_sumstep "${t.base}" "${{{a.base}[${i}]}}" || return 1; {t.base}=$TD_R; {i}=$(({i}+1)); done')   # a partial sum is checked after each addition (14.3.17)
+            self.w(f'TD_R=${t.base}; td_range || return 1')
             return t
         raise Refuse("sum of this type")
 
@@ -1018,6 +1023,18 @@ class Gen:
             raise Refuse("json_int of a value that is not Json")
         t = self.tmp(("opt", ("int",)))
         self.w(f"td_jsonint {self.sv(a)}; {t.base}=$TD_R; {t.base}{FLAG}=$TD_NONE")
+        return t
+
+    def b_iso_date(self, n):
+        """the date `days_ago` days before today, from the date functions of jq, never `date` (14.3.16)"""
+        given = list(n.args) + [k.value for k in n.keywords if k.arg == "days_ago"]
+        if len(given) > 1 or any(k.arg != "days_ago" for k in n.keywords):
+            raise Refuse("iso_date with arguments other than days_ago")
+        d = self.exn(given[0]) if given else self.lit(("int",), "0")
+        if unopt(d.ty) != ("int",):
+            raise Refuse("iso_date of a days_ago that is not an int")
+        t = self.tmp(("str",))
+        self.w(f"td_isodate {self.sv(d)}; {t.base}=$TD_R")
         return t
 
     def b_pad(self, n):
