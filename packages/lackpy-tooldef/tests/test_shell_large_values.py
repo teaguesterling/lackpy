@@ -14,7 +14,7 @@ from replay import replay
 from test_shell_security import ex_of, py_module, run_one
 from tooldef import rt
 
-RT_SH = rt.__file__.replace("rt.py", "rt.sh")
+RT_SH = os.environ.get("TOOLDEF_TEST_RT_SH") or rt.__file__.replace("rt.py", "rt.sh")      # the override lets a test run against an older rt.sh, to show it red
 needs_jq = pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
 US = "\x1f"
 BIG = 200_000
@@ -35,10 +35,15 @@ def bash(body, tmp_path, env=None, **vals):
     for k, v in vals.items():
         (tmp_path / k).write_text(v)
         load += f'{k}=$(cat "{tmp_path / k}"; printf x); {k}=${{{k}%x}}\n'
-    script = f'. "{RT_SH}"\n{load}{body}\nprintf "%s" "$?" > "{tmp_path}/rc"\n'
+    script = f'OUT="{tmp_path}/out"\n. "{RT_SH}"\n{load}{body}\nprintf "%s" "$?" > "{tmp_path}/rc"\n'
     done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=600, env={**os.environ, **(env or {})})
     out = (tmp_path / "out").read_text() if (tmp_path / "out").exists() else None
     return done, out
+
+
+def sub(d, name):
+    (d / name).mkdir(exist_ok=True)
+    return d / name
 
 
 def stub(tmp_path, mode):
@@ -57,7 +62,7 @@ def stub(tmp_path, mode):
 @pytest.mark.parametrize("name", VALUES)
 def test_len_of_a_large_text_is_its_length(tmp_path, name):
     v = VALUES[name]
-    done, out = bash('td_len "$a"; printf "%s" "$TD_R" > "$T/out"'.replace("$T", str(tmp_path)), tmp_path, a=v)
+    done, out = bash(f'td_len "$a"; printf "%s" "$TD_R" > "$OUT"', tmp_path, a=v)
     assert out == str(len(v)), (done.stderr[:200], out)
 
 
@@ -65,9 +70,9 @@ def test_len_of_a_large_text_is_its_length(tmp_path, name):
 @pytest.mark.parametrize("name", VALUES)
 def test_jstr_and_q_of_a_large_text(tmp_path, name):
     v = VALUES[name]
-    done, out = bash(f'td_jstr "$a"; printf "%s" "$TD_J" > "{tmp_path}/out"', tmp_path, a=v)
+    done, out = bash(f'td_jstr "$a"; printf "%s" "$TD_J" > "$OUT"', tmp_path, a=v)
     assert out is not None and json.loads(out) == v, done.stderr[:200]
-    done, out = bash(f'td_q "$a"; printf "%s" "$TD_Q" > "{tmp_path}/out"', tmp_path / "q" if (tmp_path / "q").mkdir() is None else tmp_path, a=v)
+    done, out = bash(f'td_q "$a"; printf "%s" "$TD_Q" > "$OUT"', sub(tmp_path, "q"), a=v)
     assert out == quote(v, safe=""), done.stderr[:200]
 
 
@@ -76,7 +81,7 @@ def test_jstr_and_q_of_a_large_text(tmp_path, name):
                                        ("\u00fc,\u00ef" * 3, ","), ("a" * 1_000_000, ","), ("end\n,\n", ","), ("", ","), ("abc", "abc")],
                          ids=["200k-text", "200k-sep", "small", "non-ascii", "1M-text", "newlines", "empty", "whole"])
 def test_split_of_a_large_text_or_separator_is_as_python(tmp_path, text, sep):
-    done, out = bash(f'td_split "$a" "$b"; for i in "${{TD_L[@]}}"; do printf "%s" "$i" | wc -c; done > "{tmp_path}/out"', tmp_path, a=text, b=sep)
+    done, out = bash(f'td_split "$a" "$b"; for i in "${{TD_L[@]}}"; do printf "%s" "$i" | wc -c; done > "$OUT"', tmp_path, a=text, b=sep)
     want = [len(x.encode()) for x in text.split(sep)]
     assert out is not None and [int(x) for x in out.split()] == want, done.stderr[:200]
 
@@ -85,22 +90,22 @@ def test_split_of_a_large_text_or_separator_is_as_python(tmp_path, text, sep):
 @pytest.mark.parametrize("name", ["200k", "1M", "non-ascii", "short", "empty"])
 def test_pad_and_fail_json_and_flags_json_of_a_large_text(tmp_path, name):
     v = VALUES[name]
-    done, out = bash(f'td_pad "$a" 5; printf "%s" "$TD_R" > "{tmp_path}/out"', tmp_path, a=v)
+    done, out = bash(f'td_pad "$a" 5; printf "%s" "$TD_R" > "$OUT"', tmp_path, a=v)
     assert out == v.zfill(5) or (v.startswith("-") and out is not None), (done.stderr[:200], (out or "")[:50])
-    sub = tmp_path / "f"; sub.mkdir()
-    done, out = bash(f'TOOLDEF_FAIL_KIND=bad; TOOLDEF_FAIL_MESSAGE=$a; td_fail_json; printf "%s" "$TD_J" > "{sub}/out"', sub, a=v)
+    sub_ = sub(tmp_path, "f")
+    done, out = bash(f'TOOLDEF_FAIL_KIND=bad; TOOLDEF_FAIL_MESSAGE=$a; td_fail_json; printf "%s" "$TD_J" > "$OUT"', sub_, a=v)
     assert out is not None and json.loads(out) == {"fail": {"kind": "bad", "message": v}}, done.stderr[:200]
-    sub = tmp_path / "g"; sub.mkdir()
-    done, out = bash(f'TD_FK=(k); TD_FM=("$a"); TD_NOTES=("$a"); td_flags_json; printf "%s" "$TD_J" > "{sub}/out"', sub, a=v)
+    sub_ = sub(tmp_path, "g")
+    done, out = bash(f'TD_FK=(k); TD_FM=("$a"); TD_NOTES=("$a"); td_flags_json; printf "%s" "$TD_J" > "$OUT"', sub_, a=v)
     assert out is not None and json.loads(out) == {"flags": [{"kind": "k", "message": v}], "notes": [v]}, done.stderr[:200]
 
 
 @needs_jq
 def test_many_notes_together_pass_the_argument_limit(tmp_path):
     note = "n" * 500
-    done, out = bash(f'TD_FK=(); TD_FM=(); TD_NOTES=(); for i in $(seq 1 600); do TD_NOTES[$i]="$a$i"; done; td_flags_json; printf "%s" "$TD_J" > "{tmp_path}/out"', tmp_path, a=note)
+    done, out = bash(f'TD_FK=(); TD_FM=(); TD_NOTES=(); for i in $(seq 1 600); do TD_NOTES[$((i-1))]="$a$i"; done; td_flags_json; printf "%s" "$TD_J" > "$OUT"', tmp_path, a=note)
     assert out is not None and json.loads(out)["notes"] == [note + str(i) for i in range(1, 601)], done.stderr[:200]
-    done, out = bash(f'TD_FK=(); TD_FM=(); TD_NOTES=(); for i in $(seq 1 600); do TD_FK[$i]=k$i; TD_FM[$i]="$a"; done; td_flags_json; printf "%s" "$TD_J" > "{tmp_path}/o2"; cp "{tmp_path}/o2" "{tmp_path}/out"', tmp_path / "m" if (tmp_path / "m").mkdir() is None else tmp_path, a=note)
+    done, out = bash(f'TD_FK=(); TD_FM=(); TD_NOTES=(); for i in $(seq 1 600); do TD_FK[$((i-1))]=k$i; TD_FM[$((i-1))]="$a"; done; td_flags_json; printf "%s" "$TD_J" > "$OUT"', sub(tmp_path, "m"), a=note)
     assert out is not None and len(json.loads(out)["flags"]) == 600, done.stderr[:200]
 
 
@@ -117,7 +122,7 @@ CALLS = {
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("helper", CALLS)
 def test_a_helper_whose_jq_fails_fails_with_kind_value(tmp_path, helper, mode):
-    body = f'{CALLS[helper]}; rc=$?; printf "%s|%s|%s" "$rc" "$TOOLDEF_FAIL_KIND" "$TD_HARD" > "{tmp_path}/out"'
+    body = f'{CALLS[helper]}; rc=$?; printf "%s|%s|%s" "$rc" "$TOOLDEF_FAIL_KIND" "$TD_HARD" > "$OUT"'
     if helper == "td_isodate":
         body = "tooldef_today() { echo 2026-01-05; }; " + body
     done, out = bash(body, tmp_path, env=stub(tmp_path, mode), a="text")
@@ -128,35 +133,35 @@ def test_a_helper_whose_jq_fails_fails_with_kind_value(tmp_path, helper, mode):
 @pytest.mark.parametrize("mode", MODES)
 def test_fail_json_and_flags_json_with_a_failing_jq(tmp_path, mode):
     env = stub(tmp_path, mode)
-    done, out = bash(f'TOOLDEF_FAIL_KIND=bad; TOOLDEF_FAIL_MESSAGE=m; td_fail_json; printf "%s" "$TD_J" > "{tmp_path}/out"', tmp_path, env=env)
+    done, out = bash(f'TOOLDEF_FAIL_KIND=bad; TOOLDEF_FAIL_MESSAGE=m; td_fail_json; printf "%s" "$TD_J" > "$OUT"', tmp_path, env=env)
     assert out is not None and json.loads(out)["fail"]["kind"] == "value", (out, done.stderr[:200])       # a fail JSON, still
-    sub = tmp_path / "g"; sub.mkdir()
-    done, out = bash(f'TD_NOTES=(x); td_flags_json; printf "%s|%s|%s" "$?" "$TOOLDEF_FAIL_KIND" "$TD_J" > "{sub}/out"', sub, env=env)
+    sub_ = sub(tmp_path, "g")
+    done, out = bash(f'TD_NOTES=(x); td_flags_json; printf "%s|%s|%s" "$?" "$TOOLDEF_FAIL_KIND" "$TD_J" > "$OUT"', sub_, env=env)
     assert out is not None and out.startswith("1|value|"), (mode, out, done.stderr[:200])
 
 
 # ---- 4. U+001F in a setting --------------------------------------------------------------------------------------
 @needs_jq
 def test_a_setting_with_the_field_separator_fails_protocol(tmp_path):
-    done, out = bash(f'td_setting v str \'"d"\' 1 "$a"; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "{tmp_path}/out"', tmp_path, a="x" + US + "y")      # env=
+    done, out = bash(f'td_setting v str \'"d"\' 1 "$a"; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "$OUT"', tmp_path, a="x" + US + "y")      # env=
     assert out == "1|protocol", (out, done.stderr[:200])
-    sub = tmp_path / "j"; sub.mkdir()
+    sub_ = sub(tmp_path, "j")
     s = json.dumps({"v": "x" + US + "y"})
-    done, out = bash(f'td_setting v str \'"d"\' "" ""; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "{sub}/out"', sub, env={"TOOLDEF_SETTINGS": s})       # TOOLDEF_SETTINGS
+    done, out = bash(f'td_setting v str \'"d"\' "" ""; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "$OUT"', sub_, env={"TOOLDEF_SETTINGS": s})       # TOOLDEF_SETTINGS
     assert out == "1|protocol", (out, done.stderr[:200])
-    sub = tmp_path / "k"; sub.mkdir()
-    done, out = bash(f'td_setting v str \'"d"\' "" ""; printf "%s|%s|%s" "$?" "$TOOLDEF_FAIL_KIND" "$TD_R" > "{sub}/out"', sub, env={"TOOLDEF_SETTINGS": json.dumps({"v": "ok"})})
+    sub_ = sub(tmp_path, "k")
+    done, out = bash(f'td_setting v str \'"d"\' "" ""; printf "%s|%s|%s" "$?" "$TOOLDEF_FAIL_KIND" "$TD_R" > "$OUT"', sub_, env={"TOOLDEF_SETTINGS": json.dumps({"v": "ok"})})
     assert out == "0||ok", out
-    sub = tmp_path / "m"; sub.mkdir()
-    done, out = bash(f'td_setting v str \'"d"\' "" ""; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "{sub}/out"', sub, env={"TOOLDEF_SETTINGS": "{not json"})
+    sub_ = sub(tmp_path, "m")
+    done, out = bash(f'td_setting v str \'"d"\' "" ""; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "$OUT"', sub_, env={"TOOLDEF_SETTINGS": "{not json"})
     assert out == "1|protocol", out
 
 
 @needs_jq
 def test_split_of_a_text_or_separator_with_the_field_separator_fails_protocol(tmp_path):
     for a, b in (("a" + US + "b,c", ","), ("a,b", "," + US)):
-        sub = tmp_path / str(abs(hash((a, b)))); sub.mkdir()
-        done, out = bash(f'td_split "$a" "$b"; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "{sub}/out"', sub, a=a, b=b)
+        d_ = sub(tmp_path, str(abs(hash((a, b)))))
+        done, out = bash(f'td_split "$a" "$b"; printf "%s|%s" "$?" "$TOOLDEF_FAIL_KIND" > "$OUT"', d_, a=a, b=b)
         assert out == "1|protocol", (a, out, done.stderr[:200])
 
 
@@ -255,11 +260,11 @@ def test_a_length_guard_refuses_a_200000_character_value(lv, tmp_path):
 
 # a stub that fails every jq call whose program holds TD_JQ_FAIL_MATCH, except the decoder of the parameters
 STUB_SH = r'''#!/bin/sh
-case "$*" in *"the reply is not one JSON value"*) exec "$TD_REAL_JQ" "$@" ;; esac
+case "$*" in *"the reply is not one JSON value"*) exec __REAL__ "$@" ;; esac
 case "$*" in *"$TD_JQ_FAIL_MATCH"*)
   case "$TD_JQ_FAIL_MODE" in fail) echo "jq: error" >&2; exit 1 ;; empty) exit 0 ;; kill) kill -9 $$ ;; esac ;;
 esac
-exec "$TD_REAL_JQ" "$@"
+exec __REAL__ "$@"
 '''
 
 
@@ -267,15 +272,15 @@ def run_failing(lv, tmp_path, tool, params, match, mode):
     d = tmp_path / "stubbin"
     d.mkdir(parents=True, exist_ok=True)
     p = d / "jq"
-    p.write_text(STUB_SH)
+    p.write_text(STUB_SH.replace("__REAL__", shutil.which("jq")))
     p.chmod(0o755)
-    ex = ex_of(lv, tool, tool, params, [], env={"PATH": f"{d}:{os.environ['PATH']}", "TD_REAL_JQ": shutil.which("jq"), "TD_JQ_FAIL_MATCH": match, "TD_JQ_FAIL_MODE": mode})
+    ex = ex_of(lv, tool, tool, params, [], env={"PATH": f"{d}:{os.environ['PATH']}", "TD_JQ_FAIL_MATCH": match, "TD_JQ_FAIL_MODE": mode})
     return run_one(lv, tmp_path, ex)
 
 
 # the marker of the program of each helper: a word that only that helper's program holds
 FAILING = [("n", {"text": "abc"}, "length"), ("echo", {"text": "abc"}, "tojson"), ("cut", {"text": "a,b", "sep": ","}, "split"),
-           ("zero", {"text": "5"}, "tostring"), ("stripped", {"text": " a "}, "explode"), ("failing", {"text": "abc"}, "tojson"),
+           ("zero", {"text": "5"}, "startswith"), ("stripped", {"text": " a "}, "explode"), ("failing", {"text": "abc"}, "tojson"),
            ("each", {"items": ["a", "bb"]}, "length"), ("tried", {"text": "abc"}, "length")]
 
 
@@ -285,4 +290,4 @@ FAILING = [("n", {"text": "abc"}, "length"), ("echo", {"text": "abc"}, "tojson")
 def test_a_generated_tool_whose_jq_fails_ends_with_a_fail_value_and_no_result(lv, tmp_path, tool, params, match, mode):
     got = run_failing(lv, tmp_path, tool, params, match, mode)
     assert got.get("fail", {}).get("kind") == "value" and "json" not in got, (tool, mode, str(got)[:300])
-    assert (tmp_path / tool / "rc").read_text().strip() != "0"
+    assert (tmp_path / "root" / tool / "rc").read_text().strip() != "0"

@@ -324,7 +324,7 @@ class Gen:
             self.w("fi")
             return v
         if k in ("str",):
-            self.w(f"td_jstr {self.sv(r)}; {v}=$TD_J")
+            self.w(f"td_jstr {self.sv(r)} || return 1; {v}=$TD_J")
         elif k == "int":
             self.w(f"{v}={self.sv(r)}")
         elif k == "bool":
@@ -360,7 +360,7 @@ class Gen:
             old = self.ind; self.ind += "  "
             er = Ref(elem, r.base, i)
             if k == "dict":
-                self.w(f"td_jstr {self.sv(self.field(er, 'key'))}; _jk=$TD_J")
+                self.w(f"td_jstr {self.sv(self.field(er, 'key'))} || return 1; _jk=$TD_J")
                 e = self.enc(self.field(er, "value"), body)
                 self.w(f'{v}="${v}${sep}${{_jk}}:${e}"')
             else:
@@ -677,7 +677,7 @@ class Gen:
             else:
                 raise Refuse(f"an f-string value of type {ty}")
             if quote:
-                self.w(f"td_q {word}")
+                self.w(f"td_q {word} || return 1")
                 self.w(f'{t.base}="${{{t.base}}}${{TD_Q}}"')
             else:
                 self.w(f'{t.base}="${{{t.base}}}"{word}')
@@ -914,9 +914,9 @@ class Gen:
             elif rt == ("int",):
                 self.w(f'td_isint "$TOOLDEF_RESULT" || {{ tooldef_fail adapter "adapter {name} gave an int that is not digits"; return 1; }}; {t.base}=$TOOLDEF_RESULT')
             elif rt == ("str",):
-                self.w(f'{t.base}=$TOOLDEF_RESULT')
+                self.w(f'td_nous "$TOOLDEF_RESULT" || return 1; {t.base}=$TOOLDEF_RESULT')
             elif rt == ("list", ("str",)):
-                self.w(f'{t.base}=("${{TOOLDEF_RESULT_LIST[@]}}")')
+                self.w(f'td_nous "${{TOOLDEF_RESULT_LIST[*]}}" || return 1; {t.base}=("${{TOOLDEF_RESULT_LIST[@]}}")')
             else:
                 raise Refuse(f"adapter {name} returns {rt}")
             return t
@@ -970,7 +970,7 @@ class Gen:
                 return self.lit(("int",), "0")
             self.w(f"{t.base}=${{#{self.leaves(elem, a.base)[0][0]}[@]}}")
         elif unopt(a.ty) == ("str",):
-            self.w(f"td_len {self.sv(a)}; {t.base}=$TD_R")
+            self.w(f"td_len {self.sv(a)} || return 1; {t.base}=$TD_R")
         else:
             raise Refuse("len of this type")
         return t
@@ -1022,7 +1022,7 @@ class Gen:
         if unopt(a.ty) != ("json",):
             raise Refuse("json_int of a value that is not Json")
         t = self.tmp(("opt", ("int",)))
-        self.w(f"td_jsonint {self.sv(a)}; {t.base}=$TD_R; {t.base}{FLAG}=$TD_NONE")
+        self.w(f"td_jsonint {self.sv(a)} || return 1; {t.base}=$TD_R; {t.base}{FLAG}=$TD_NONE")
         return t
 
     def b_iso_date(self, n):
@@ -1034,13 +1034,13 @@ class Gen:
         if unopt(d.ty) != ("int",):
             raise Refuse("iso_date of a days_ago that is not an int")
         t = self.tmp(("str",))
-        self.w(f"td_isodate {self.sv(d)}; {t.base}=$TD_R")
+        self.w(f"td_isodate {self.sv(d)} || return 1; {t.base}=$TD_R")
         return t
 
     def b_pad(self, n):
         a, w = self.ex(n.args[0]), self.ex(n.args[1])
         t = self.tmp(("str",))
-        self.w(f"td_pad {self.sv(a)} {self.sv(w)}; {t.base}=$TD_R")
+        self.w(f"td_pad {self.sv(a)} {self.sv(w)} || return 1; {t.base}=$TD_R")
         return t
 
     def b_unique(self, n):
@@ -1100,7 +1100,7 @@ class Gen:
         m = f.attr
         if unopt(recv.ty) == ("str",):
             if m == "strip" and not args:
-                t = self.tmp(("str",)); self.w(f"td_strip {self.sv(recv)}; {t.base}=$TD_R"); return t
+                t = self.tmp(("str",)); self.w(f"td_strip {self.sv(recv)} || return 1; {t.base}=$TD_R"); return t
             if m in ("endswith", "startswith") and len(args) == 1:
                 t = self.tmp(("bool",))
                 pat = f"*{self.sv(args[0])}" if m == "endswith" else f"{self.sv(args[0])}*"
@@ -1108,7 +1108,7 @@ class Gen:
                 return t
             if m == "split" and len(args) == 1:
                 t = self.tmp(("list", ("str",)))
-                self.w(f"td_split {self.sv(recv)} {self.sv(args[0])}; {t.base}=(\"${{TD_L[@]}}\")")
+                self.w(f"td_split {self.sv(recv)} {self.sv(args[0])} || return 1; {t.base}=(\"${{TD_L[@]}}\")")
                 return t
             if m == "join" and len(args) == 1 and args[0].ty == ("list", ("str",)):
                 t, i = self.tmp(("str",)), self.new("_i")
@@ -1162,7 +1162,7 @@ class Gen:
             e = self.enc(r, False)
             lines = self.o; self.o = saved
             tail = (f'  if ! tooldef_store_append {sq(nm)} {sq(per)} "${e}"; then\n'
-                    f'    td_clean_fail; td_note "{nm}: append failed ($TOOLDEF_FAIL_KIND), the tool continues: $TOOLDEF_FAIL_MESSAGE"; return 0\n  fi' if d["best_effort"] else
+                    f'    td_clean_fail || return 1; td_note "{nm}: append failed ($TOOLDEF_FAIL_KIND), the tool continues: $TOOLDEF_FAIL_MESSAGE"; return 0\n  fi' if d["best_effort"] else
                     f'  tooldef_store_append {sq(nm)} {sq(per)} "${e}" || {{ td_clean_fail; return 1; }}')
             out.append(f"store__{var}__append() {{\n" + "\n".join(lines) + "\n" + tail + "\n}")
         return out
@@ -1376,7 +1376,7 @@ class Gen:
         un = ast.literal_eval(ast.unparse(opt("unwrap"))) if opt("unwrap") is not None else None
         uo = bool(ast.literal_eval(ast.unparse(opt("unwrap_optional")))) if opt("unwrap_optional") is not None else False
         dec = self.decoder(rt, sn + "____ret", un, uo)
-        self.w(f'td_clean "${pv}"; TD_WHERE=$TD_R; {dec} || return 1')       # the real path, as rt.py quotes it; the decoder cuts and cleans it
+        self.w(f'td_clean "${pv}" || return 1; TD_WHERE=$TD_R; {dec} || return 1')       # the real path, as rt.py quotes it; the decoder cuts and cleans it
         return self.end_fn(sn)
 
     def json_node(self, node, body):
@@ -1521,13 +1521,14 @@ def _generate(t):
     # output
     g.o, g.ind = [], "  "
     if stream:
-        outp = ['  td_flags_json; printf \'%s\\n\' "$TD_J" >&2']
+        outp = ['  td_flags_json || { td_fail_json; printf \'%s\\n\' "$TD_J" >&2; return 2; }; printf \'%s\\n\' "$TD_J" >&2']
     else:
         g.fn = tsn
         e = g.enc(Ref(rt, tsn + "____ret"), False) if rt != ("none",) else None
-        enc_lines = "\n".join(g.o)
+        # the encoder runs in tooldef_main, not in a function: a failed helper there ends the run with the fail JSON, status 2
+        enc_lines = "\n".join(g.o).replace(" || return 1", " || { td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }")
         jv = "${" + e + "}" if e else "null"
-        outp = [enc_lines, "  td_flags_json; printf '%s\\n' \"{\\\"json\\\":" + jv + ",${TD_J#\\{}\""]
+        outp = [enc_lines, "  td_flags_json || { td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }; printf '%s\\n' \"{\\\"json\\\":" + jv + ",${TD_J#\\{}\""]
     exits = "\n".join(f"    {sq(k)}) TD_EX=$((TD_EX > {int(v)} ? TD_EX : {int(v)})) ;;" for k, v in g.exitmap.items())
     main = f'''tooldef_main() {{
   case ${{1-}} in --check) shift; tooldef_requirements "$@"; return $? ;; esac
