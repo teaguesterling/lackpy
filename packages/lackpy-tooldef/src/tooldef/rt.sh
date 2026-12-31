@@ -62,9 +62,11 @@ td_open() {                  # TD_O -> a reader on a free descriptor in TD_FD; T
     3) exec 3<<<"$TD_O" ;; 4) exec 4<<<"$TD_O" ;; 5) exec 5<<<"$TD_O" ;; 6) exec 6<<<"$TD_O" ;; 8) exec 8<<<"$TD_O" ;; 9) exec 9<<<"$TD_O" ;;
     *) TD_O=; TD_FD=${TD_FDS##* }; td_hard value "no free descriptor for a list"; return 1 ;;      # the open lists stay as they were
   esac
+  if [ $? -ne 0 ]; then TD_O=; TD_FD=${TD_FDS##* }; td_hard value "cannot open a list reader"; return 1; fi         # exec failed (no room for the here-string)
   TD_O=; TD_FDS="$TD_FDS $TD_FD"
 }
 td_get() {                   # the next item -> TD_ITEM. Fails only when nothing was left. A last item with no separator is the rest of the text.
+  TD_ITEM=
   IFS= read -r -d "$TD_US" TD_ITEM <&"$TD_FD" && return 0
   TD_ITEM=${TD_ITEM%$'\n'}                  # the here-string adds a newline to what read gives at the end
   [ -n "$TD_ITEM" ]

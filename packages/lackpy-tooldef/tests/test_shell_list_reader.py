@@ -125,3 +125,21 @@ def test_a_decoder_leaves_no_descriptor_open_on_any_return(tmp_path, decoders, l
     out = (tmp_path / "o").read_text()
     assert out.endswith("open=no fds=[]"), (label, out)
     assert out.startswith("rc=0" if body.endswith('"count":1}') else "rc=1"), (label, out)
+
+
+@needs_jq
+@pytest.mark.parametrize("label,cmd", SHELLS, ids=[s[0] for s in SHELLS])
+def test_a_reader_that_cannot_be_made_fails_and_records_no_descriptor(tmp_path, label, cmd):
+    """with no descriptor to spare (ulimit -n 3) the open fails with kind value and records nothing; a shell that stops instead writes nothing"""
+    script = '(ulimit -n 3; TD_O=abc; td_open; printf "open=%s kind=%s fds=[%s]" $? "$TOOLDEF_FAIL_KIND" "$TD_FDS" > "{o}") 2>/dev/null'.format(o=tmp_path / "o")
+    run(cmd, script, tmp_path)
+    out = (tmp_path / "o").read_text() if (tmp_path / "o").exists() else ""
+    assert out in ("", "open=1 kind=value fds=[]"), (label, out)
+
+
+@needs_jq
+@pytest.mark.parametrize("label,cmd", SHELLS, ids=[s[0] for s in SHELLS])
+def test_a_read_from_a_descriptor_that_is_not_open_gives_an_empty_item_not_the_last_one(tmp_path, label, cmd):
+    script = 'TD_FD=7; TD_ITEM=stale; td_get 2>/dev/null; printf "get=%s item=[%s]" $? "$TD_ITEM" > "{o}"'.format(o=tmp_path / "o")
+    run(cmd, script, tmp_path)
+    assert (tmp_path / "o").read_text() == "get=1 item=[]", label
