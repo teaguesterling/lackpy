@@ -534,7 +534,7 @@ export class Bound {
 
 // ---- context -------------------------------------------------------------------------------------
 /** What an adapter's failure becomes (R95, spec 8.4.4): a declared kind stays; an undeclared kind and any other exception are `adapter`. */
-const firstLine = (t: unknown): string => String(t ?? "").trim().split("\n")[0].slice(0, 200);
+const firstLine = (t: unknown): string => Array.from(String(t ?? "").trim().split("\n")[0]).slice(0, 200).join("");     // 200 code points, not UTF-16 units (3.3.2.2)
 export function adapterFail(name: string, declared: string[], e: unknown): ToolFail {
   if (e instanceof ToolFail) {
     return declared.includes(e.kind) ? e

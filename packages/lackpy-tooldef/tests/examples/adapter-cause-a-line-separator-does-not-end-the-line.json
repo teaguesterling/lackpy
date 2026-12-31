@@ -1,0 +1,21 @@
+{
+ "name": "adapter-cause-a-line-separator-does-not-end-the-line",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "raises": "a\u2028b"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter is_role failed: a\ufffdb"
+  },
+  "log": []
+ }
+}

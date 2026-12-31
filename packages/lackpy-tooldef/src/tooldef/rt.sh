@@ -51,12 +51,20 @@ td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8
   td_d=${1#-}
   [ ${#td_d} -le 16 ] && [ $((10#$td_d)) -le 9007199254740991 ]
 }
-# a failure message built from outside text: at most 500 code points, then each C0, DEL and C1 character, each bidirectional override and mark
-# and each zero-width character becomes U+FFFD (rule 3.3.2, as rt.py has it). The same filter runs in the decoder.
-TD_CLEAN='def clean: .[0:500] | explode | map(if . < 32 or (. >= 127 and . <= 159) or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) or (. >= 8203 and . <= 8207) or . == 1564 or . == 8288 or . == 65279 then 65533 else . end) | implode; '
+# a failure message built from outside text: at most 500 code points, then each code point of the clean set (spec 3.3.2.1) becomes U+FFFD. The
+# set is this literal list of ranges, merged and sorted, the same in every target; no \p{...} class, because its set changes with the jq build.
+# jq cannot hold a lone surrogate, so U+D800 to U+DFFF never reaches the list. The same filter runs in the decoder.
+TD_CLEAN='def clean: [[0,31],[127,159],[173,173],[847,847],[1536,1541],[1564,1564],[1757,1757],[1807,1807],[2192,2193],[2274,2274],[4447,4448],[6158,6158],[8203,8207],[8232,8238],[8288,8303],[12644,12644],[55296,63743],[64976,65007],[65039,65039],[65279,65279],[65529,65531],[65534,65535],[69821,69821],[69837,69837],[78896,78911],[113824,113827],[119155,119162],[131070,131071],[196606,196607],[262142,262143],[327678,327679],[393214,393215],[458750,458751],[524286,524287],[589822,589823],[655358,655359],[720894,720895],[786430,786431],[851966,851967],[917502,917503],[917505,917505],[917536,917631],[983038,1114111]] as $r | .[0:500] | explode | map(. as $c | if any($r[]; $c >= .[0] and $c <= .[1]) then 65533 else . end) | implode; '
+td_clean() {                 # text -> TD_R: cut to 500 code points and cleaned (a trailing newline is kept: the x guards it)
+  TD_R=$(jq -nj --arg s "$1" "$TD_CLEAN"'$s | clean'; printf x); TD_R=${TD_R%x}
+}
+td_first() {                 # text -> TD_R: trimmed of ASCII white space, the part before the first U+000A, at most 200 code points
+  TD_R=$(jq -nj --arg s "$1" '$s | sub("^[ \t\n\u000b\f\r]+"; "") | sub("[ \t\n\u000b\f\r]+$"; "") | (split("\n")[0] // "") | .[0:200]'; printf x); TD_R=${TD_R%x}
+}
+td_clean_fail() { td_clean "$TOOLDEF_FAIL_MESSAGE"; TOOLDEF_FAIL_MESSAGE=$TD_R; }      # text that a binding or an adapter gave
 td_cause() {                 # head-rest default -> TD_R: the text after the kind in a transport head, else the default; cleaned
   local_t=${1# }; [ -n "$local_t" ] || local_t=$2
-  TD_R=$(jq -nj --arg s "$local_t" "$TD_CLEAN"'$s | clean'; printf x); TD_R=${TD_R%x}
+  td_clean "$local_t"
 }
 td_isbool() { case $1 in 0|1) return 0 ;; esac; return 1; }
 td_jstr() { TD_J=$(jq -nr --arg s "$1" '$s|tojson'); }
@@ -214,7 +222,11 @@ td_adapter() {               # name declared-kinds fn args...
   TOOLDEF_FAIL_KIND=; TOOLDEF_FAIL_MESSAGE=; TOOLDEF_FAIL_STATUS=; TOOLDEF_RESULT=; TOOLDEF_RESULT_LIST=()
   if "$local_f" "$@"; then return 0; fi
   case ",$local_k," in *",$TOOLDEF_FAIL_KIND,"*) [ -n "$TOOLDEF_FAIL_KIND" ] && { TD_HARD=; return 1; } ;; esac
-  tooldef_fail adapter "adapter $local_n failed: ${TOOLDEF_FAIL_MESSAGE:-${TOOLDEF_FAIL_KIND:-no reason given}}"; return 1
+  # an undeclared kind or a foreign failure becomes kind adapter (3.3.2.2): the part before the first U+000A, at most 200 code points, then the cut and the clean set
+  td_first "${TOOLDEF_FAIL_MESSAGE-}"; local_m=$TD_R
+  if [ -n "$TOOLDEF_FAIL_KIND" ]; then td_clean "adapter $local_n failed with the undeclared kind '$TOOLDEF_FAIL_KIND': $local_m"
+  else td_clean "adapter $local_n failed: $local_m"; fi
+  tooldef_fail adapter "$TD_R"; return 1
 }
 
 # ---- stores: the file binding (11.23 to 11.28) -------------------------------------------------------------

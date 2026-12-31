@@ -1,6 +1,6 @@
 """The shell column of the example replay (R71 style): each example becomes a case folder, a shell runs it, and the result has the
 same shape as the Python replay, so `replay.check` compares it with the recorded expectation."""
-import json, pathlib, shlex, shutil, subprocess
+import json, pathlib, re, shlex, shutil, subprocess
 
 from conftest import FIT
 from replay import EXAMPLES, applies, example_files, load_example
@@ -39,12 +39,24 @@ def adapters_sh(ad):
     for name, spec in ad.items():
         if spec.get("scope"):
             out += [f"adapter__{name}__enter() {{ echo '\"lock\"' >> \"$LOG\"; }}", f"adapter__{name}__exit() {{ echo '\"unlock\"' >> \"$LOG\"; }}"]
+        elif "fails" in spec:      # the adapter fails with a kind (a declared kind passes through; another becomes `adapter`)
+            out.append(f"adapter__{name}() {{ tooldef_fail {shlex.quote(spec['fails']['kind'])} {shlex.quote(spec['fails']['message'])}; }}")
+        elif "raises" in spec:     # a foreign exception: no kind, only text
+            out.append(f"adapter__{name}() {{ tooldef_fail '' {shlex.quote(spec['raises'])}; }}")
         elif "returns" in spec:
             out.append(f"adapter__{name}() {{ {_res(spec['returns'])}; }}")
         else:
             cases = "".join(f"{shlex.quote(k)}) {_res(v)};; " for k, v in spec["by_arg"].items())
             out.append(f"adapter__{name}() {{ case \"$1\" in {cases}*) {_res(spec['default'])};; esac; }}")
     return "\n".join(out) + "\n"
+
+
+def _no_surrogates(v):
+    if isinstance(v, str):
+        return re.sub("[\ud800-\udfff]", "\ufffd", v)
+    if isinstance(v, dict):
+        return {k: _no_surrogates(x) for k, x in v.items()}
+    return [_no_surrogates(x) for x in v] if isinstance(v, list) else v
 
 
 def prepare(ex, root):
@@ -57,7 +69,9 @@ def prepare(ex, root):
     (d / "tool.sh").write_text(text)
     (d / "params.json").write_text(json.dumps(ex["params"]))
     (d / "settings.json").write_text(json.dumps(ex.get("settings") or {}))
-    (d / "routes.json").write_text(json.dumps(ex["replies"]))
+    # jq 1.7 refuses a lone surrogate escape, and a shell string cannot hold one; the clean set turns it into U+FFFD, so the text
+    # arrives as U+FFFD (the result of the example is the same)
+    (d / "routes.json").write_text(json.dumps(_no_surrogates(ex["replies"])))
     (d / "adapters.sh").write_text(adapters_sh(ex["adapters"]))
     (d / "store").mkdir()
     for name, v in (ex.get("store_before") or {}).items():

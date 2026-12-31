@@ -1148,22 +1148,22 @@ class Gen:
         if "get" in ops:
             dec = self.decoder(ty, item)
             default = json.dumps(self.lit_py(dict_to_node(d["default"]))) if d["default"] is not None else "null"
-            out.append(f"store__{var}__get() {{\n  tooldef_store_get {sq(nm)} {sq(per)} {1 if is_list else 0} || return 1\n"
+            out.append(f"store__{var}__get() {{\n  tooldef_store_get {sq(nm)} {sq(per)} {1 if is_list else 0} || {{ td_clean_fail; return 1; }}\n"
                        f"  [ -n \"$TD_BODY\" ] || TD_BODY={sq(default)}\n  TD_WHERE={sq(nm)}; {dec}\n}}")
         if "set" in ops:
             r = Ref(ty, item)
             saved, self.o = self.o, []
             e = self.enc(r, False)
             lines = self.o; self.o = saved
-            out.append(f"store__{var}__set() {{\n" + "\n".join(lines) + f"\n  tooldef_store_set {sq(nm)} {sq(per)} {1 if is_list else 0} \"${e}\"\n}}")
+            out.append(f"store__{var}__set() {{\n" + "\n".join(lines) + f"\n  tooldef_store_set {sq(nm)} {sq(per)} {1 if is_list else 0} \"${e}\" || {{ td_clean_fail; return 1; }}\n}}")
         if "append" in ops:
             r = Ref(ty[1], item)
             saved, self.o = self.o, []
             e = self.enc(r, False)
             lines = self.o; self.o = saved
             tail = (f'  if ! tooldef_store_append {sq(nm)} {sq(per)} "${e}"; then\n'
-                    f'    td_note "{nm}: append failed ($TOOLDEF_FAIL_KIND), the tool continues: $TOOLDEF_FAIL_MESSAGE"; return 0\n  fi' if d["best_effort"] else
-                    f'  tooldef_store_append {sq(nm)} {sq(per)} "${e}"')
+                    f'    td_clean_fail; td_note "{nm}: append failed ($TOOLDEF_FAIL_KIND), the tool continues: $TOOLDEF_FAIL_MESSAGE"; return 0\n  fi' if d["best_effort"] else
+                    f'  tooldef_store_append {sq(nm)} {sq(per)} "${e}" || {{ td_clean_fail; return 1; }}')
             out.append(f"store__{var}__append() {{\n" + "\n".join(lines) + "\n" + tail + "\n}")
         return out
 
@@ -1376,11 +1376,8 @@ class Gen:
         un = ast.literal_eval(ast.unparse(opt("unwrap"))) if opt("unwrap") is not None else None
         uo = bool(ast.literal_eval(ast.unparse(opt("unwrap_optional")))) if opt("unwrap_optional") is not None else False
         dec = self.decoder(rt, sn + "____ret", un, uo)
-        self.w(f"TD_WHERE={sq(self.path_for_where(d))}; {dec} || return 1")
+        self.w(f'td_clean "${pv}"; TD_WHERE=$TD_R; {dec} || return 1')       # the real path, as rt.py quotes it; the decoder cuts and cleans it
         return self.end_fn(sn)
-
-    def path_for_where(self, d):
-        return d["path"] if isinstance(d["path"], str) and "{" not in d["path"] else re.sub(r"\{[^}]*\}", "{}", d["path"])
 
     def json_node(self, node, body):
         """a JSON text for a query or body expression: a dict literal of values, or any value"""
