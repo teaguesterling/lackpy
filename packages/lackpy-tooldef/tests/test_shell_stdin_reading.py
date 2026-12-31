@@ -1,5 +1,6 @@
 """R110 (14.3.22): raw text on standard input. jq 1.7.0 and 1.7.1 break a multibyte character at a read-block edge when they read RAW standard input
-(`-R`): 250 000 characters of mixed width came back as 250 111. The runtime reads raw text with `--rawfile s /dev/stdin`; this test proves that on every
+(`-R`): 250 000 characters of mixed width came back as 250 111. Measured on the release binaries of jq 1.7.0 and 1.7.1, and on a distribution jq
+1.7.1: `-Rs` gave the wrong length in 10 of 12 cases (70 003 characters came back as 70 105), and `--rawfile s /dev/stdin` in none. The runtime reads raw text with `--rawfile s /dev/stdin`; this test proves that on every
 jq and shell of TOOLDEF_SHELLS (a character of 2, 3 and 4 bytes, each shifted by 0 to 3 ASCII bytes, over many block edges; the text is compared, not
 its length), for the helpers and for the decoder of a JSON reply, which reads standard input too. The second half shows that `td_get` (read -d) reads
 items with backslashes, white space, newlines, an empty item and a missing final separator, and that the time grows in step with the length."""

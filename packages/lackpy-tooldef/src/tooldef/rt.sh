@@ -97,7 +97,7 @@ td_jx() {                    # text jq-options... program -> TD_R. The text goes
   if [ "${TD_R: -2}" != "${TD_US}K" ]; then TD_R=; td_hard value "a jq call failed or gave no end mark"; return 1; fi
   TD_R=${TD_R%"$TD_US"K}
 }
-td_jr() {                    # text jq-options... program -> TD_R: as td_jx, with the text as $s. jq 1.7.0 reads raw standard input in blocks and breaks a multibyte
+td_jr() {                    # text jq-options... program -> TD_R: as td_jx, with the text as $s. jq 1.7.0 and 1.7.1 read raw standard input (-R) in blocks and break a multibyte
   td_jx "$1" -nj --rawfile s /dev/stdin "${@:2}"        # character at a block edge (U+FFFD), so the raw text is read by --rawfile
 }
 td_clean() {                 # text -> TD_R: cut to 500 code points and cleaned (a trailing newline is kept)

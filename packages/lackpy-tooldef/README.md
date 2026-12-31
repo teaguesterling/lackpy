@@ -5,8 +5,7 @@
 **Alpha (`0.1.0a1`).** The language can change between releases, and a change can break a tool file. What is built: the parse and
 check front end, the IR, `describe`, and three targets: Python (standard library only), TypeScript (no dependency) and shell
 (bash 3.2 or later, zsh 5.9, with `jq`). Every target replays the recorded examples in `tests/examples/` and must give the recorded
-result. What is not built: a regular-expression form, a store kind other than `store(...)`, and a lock that holds across hosts. The
-shell target does not handle a value over 128 KB yet.
+result. What is not built: a regular-expression form, a store kind other than `store(...)`, and a lock that holds across hosts.
 
 `tooldef` is a restricted Python language for defining a tool once. A tool file declares a service, its ops, records and
 tools. The front end reads the file with `ast`, never imports or runs it, and checks it with
@@ -224,8 +223,9 @@ TOOLDEF_SETTINGS='{"load.timeout": 60}' ./load.sh '{"model": "m"}'
 ./fits.sh --check [--install]                     # names each requirement (jq, curl, the shell), the install command, installs only with --install
 ```
 
-A host passes exactly one argument, the parameters as JSON, and never forwards words from a model. `--check --install` installs a
-missing program only when `TOOLDEF_ALLOW_INSTALL=1` is set.
+A host passes exactly one argument, the parameters as JSON, and never forwards words from a model. `--check --install` needs
+`TOOLDEF_ALLOW_INSTALL=1`: it installs a missing program only when that variable is set, and otherwise prints the command and does not run it.
+A request address over about 128 KB fails with kind `unreachable` in the shell target (the kernel refuses one argument that long). A text value over 128 KB is handled.
 
 Output. A whole-answer tool prints one line on stdout, `{"json": <answer>, "flags": [...], "notes": [...]}`. A stream tool prints one JSON
 line for each item on stdout, and the flags and notes as one JSON line on stderr at the end. A failure prints `{"fail": {kind, message,
