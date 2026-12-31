@@ -6,7 +6,7 @@ from replay import EXAMPLES, check, load_example, replay, same
 MAX = 2**53 - 1
 
 
-@pytest.mark.parametrize("a,b", [(MAX, MAX - 1), (MAX, MAX - 2), (-MAX, -MAX + 1), (10**15, 10**15 + 1)])
+@pytest.mark.parametrize("a,b", [(MAX, MAX - 1), (MAX, MAX - 2), (-MAX, -MAX + 1), (10**15, 10**15 + 1), (2**60, 2**60 + 1), (2**53, 2**53 + 1), (-2**70, -2**70 - 1)])
 def test_two_whole_numbers_that_differ_are_not_the_same(a, b):
     assert not same(a, b)
 
