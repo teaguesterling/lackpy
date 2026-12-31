@@ -274,6 +274,10 @@ def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, 
         raise ToolFail("index", str(e))
     except (ZeroDivisionError, RangeFail) as e:
         raise ToolFail("value", str(e))
+    except ValueError as e:
+        if not empty_separator(e):       # R112: only split("") in the tool's own code
+            raise
+        raise ToolFail("value", str(e))
     return {{"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}}
 ''')
     return "\n\n".join(parts)

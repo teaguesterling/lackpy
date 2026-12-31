@@ -1,0 +1,20 @@
+{
+ "name": "split-a-separator-gives-the-parts",
+ "file": "split",
+ "tool": "cut",
+ "params": {
+  "text": "a,,b ,c",
+  "sep": ","
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": [
+   "a",
+   "",
+   "b ",
+   "c"
+  ],
+  "log": []
+ }
+}

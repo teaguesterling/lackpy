@@ -1,0 +1,17 @@
+{
+ "name": "split-an-empty-separator-fails-value",
+ "file": "split",
+ "tool": "cut",
+ "params": {
+  "text": "abc",
+  "sep": ""
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "fail": {
+   "kind": "value"
+  },
+  "log": []
+ }
+}

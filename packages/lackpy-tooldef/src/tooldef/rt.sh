@@ -130,6 +130,7 @@ td_strip() {                 # text -> TD_R: without the white space at both end
     (first(range(0; $n) | select(keep)) // $n) as $a | (first(range($n - 1; $a - 1; -1) | select(keep)) // ($a - 1)) as $b | $c[$a:$b + 1] | implode | (., "\u001f")'
 }
 td_split() {                 # text sep -> TD_L; split of the empty text is one empty item, as in Python. Text and separator go in on stdin, joined by U+001F.
+  if [ -z "$2" ]; then td_hard value "empty separator"; return 1; fi         # Python raises ValueError for a split on the empty separator (R112)
   if [ -z "$1" ]; then TD_L=(""); return 0; fi
   td_nous "$1$2" || return 1
   td_jr "$1$TD_US$2" '$s | split("\u001f") as $p | $p[0] | split($p[1]) | map(. + "\u001f") | join("") | (., "\u001f")' || return 1
