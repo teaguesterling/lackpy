@@ -1,0 +1,14 @@
+{
+ "name": "probe-a-float-of-2-pow-52-doubled-is-a-float-in-every-run",
+ "file": "probe",
+ "tool": "double",
+ "params": {
+  "a": 4503599627370496.0
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": 9007199254740992.0,
+  "log": []
+ }
+}

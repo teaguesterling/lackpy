@@ -29,7 +29,7 @@ def test_the_same_in_a_helper_and_in_a_scope_default_free_position(expr):
 
 
 def test_the_language_has_no_ctx():
-    """The spec (6.3.2): the tool never reads the environment. A setting is declared with setting(); a surface binds it."""
+    """The spec (6.3.2): the tool never reads the environment. A setting is a field of a Settings class; a surface binds it."""
     assert "free-name" in rules("@tool\ndef t() -> int:\n    s = ctx\n    return 1\n")
 
 
@@ -42,7 +42,7 @@ n = store('n', int, default=0)
 def helper(x: int) -> int:
     return x + 1
 @tool
-def t(p: int, q: str = setting("t.q", "z")) -> R:
+def t(p: int, q: str = "z") -> R:
     loc = helper(p)
     xs = [i for i in ints(0, 3)]
     for k, v in enumerate(xs):

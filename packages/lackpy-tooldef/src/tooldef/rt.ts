@@ -304,10 +304,10 @@ export function entries(d: Record<string, any>): Entry[] {
   return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
 
-/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
- *  bidirectional override is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
+ *  bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
 export function untrustedText(s: string): string {
-  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]/g, "\ufffd");
 }
 
 export function json_int(v: any): number | null {      // R85.6
@@ -431,7 +431,7 @@ export function mkRec(def: RecDef, kw: Record<string, any>): any {
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
 export function decode(s: Schema, v: any, where = "reply"): any {
   const bad = (why: string): never => {
-    throw new ToolFail("protocol", `${where}: ${why}`);
+    throw new ToolFail("protocol", untrustedText(`${where}: ${why}`));
   };
   switch (s.k) {
     case "json":
@@ -532,6 +532,18 @@ export class Bound {
 }
 
 // ---- context -------------------------------------------------------------------------------------
+/** What an adapter's failure becomes (R95, spec 8.4.4): a declared kind stays; an undeclared kind and any other exception are `adapter`. */
+const firstLine = (t: unknown): string => String(t ?? "").trim().split("\n")[0].slice(0, 200);
+export function adapterFail(name: string, declared: string[], e: unknown): ToolFail {
+  if (e instanceof ToolFail) {
+    return declared.includes(e.kind) ? e
+      : new ToolFail("adapter", `adapter ${name} failed with the undeclared kind '${e.kind}': ${firstLine(e.message)}`);
+  }
+  return new ToolFail("adapter", `adapter ${name} failed: ${firstLine(e instanceof Error ? e.message : e)}`);
+}
+
+export type AdapterSpec = Record<string, [string[], boolean]>;      // adapter name -> [declared error kinds, is a scope]
+
 export class Ctx {
   flags: Flag[] = [];
   notes: string[] = [];
@@ -542,12 +554,37 @@ export class Ctx {
   today: string | null;
 
   constructor(public svc: Svc, public adapters: any, opts: RunOptions, public errors: Record<number, string>, public timeout: number,
-              public errorText: string | null = null) {
+              public errorText: string | null = null, public adapterSpec: AdapterSpec = {}) {
     this.settings = opts.settings ?? {};
     this.clock = opts.clock ?? (() => performance.now() / 1000);
     this.sleep = opts.sleep ?? ((s) => new Promise<void>((r) => setTimeout(r, s * 1000)));
     this.stores = opts.stores;
     this.today = opts.today ?? null;
+  }
+
+  /** The call of one adapter, guarded (R95). A scope adapter gives back its release function, guarded as a scope: a failure after a body
+   * that gave a result is kept as a flag, and dropped after a body that failed (rule 9.2.4). */
+  adapter(name: string): (...a: any[]) => Promise<any> {
+    const [declared, scope] = this.adapterSpec[name] ?? [[], false];
+    return async (...a: any[]) => {
+      let out: any;
+      try {
+        out = await this.adapters[name](...a);
+      } catch (e) {
+        throw adapterFail(name, declared, e);
+      }
+      if (!scope) return out;
+      return async (failed: boolean) => {
+        try {
+          await out(failed);
+        } catch (e) {
+          if (!failed) {
+            const f = adapterFail(name, declared, e);
+            this.flag(f.kind, f.message);
+          }
+        }
+      };
+    };
   }
 
   iso_date(daysAgo = 0): string {
@@ -589,8 +626,8 @@ export class Ctx {
     try {
       reply = await this.svc.request(req);
     } catch (e: any) {
-      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ToolFail("timeout", String(e.message ?? e));
-      throw new ToolFail("unreachable", String(e?.message ?? e));
+      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ToolFail("timeout", untrustedText(String(e.message ?? e)));
+      throw new ToolFail("unreachable", untrustedText(String(e?.message ?? e)));
     }
     let body: any = reply.body;
     if (!(reply.status >= 200 && reply.status < 300)) {

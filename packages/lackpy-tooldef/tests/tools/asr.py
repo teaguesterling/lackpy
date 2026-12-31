@@ -1,5 +1,5 @@
 from tooldef import tool, fn, Record, attempt, fail, flag, note, adapter, coalesce, pad, enumerate, Path
-from dev import device_lock, borrowed, resolve_model, recognize, Channel
+from dev import device_lock, borrowed, resolve_model, recognize, Channel, DeviceSettings
 
 @adapter(effect="read", errors={"missing"})
 def pcm16_windows(path: Path, seconds: int = 120) -> list[bytes]:
@@ -19,14 +19,14 @@ def stamp(seconds: int) -> str:
     return f"[{h}:{m}:{s}]"
 
 @tool(effect="control", exit={"partial": 1})
-def asr(audio: Path, model: str = "asr", timestamps: bool = False) -> Transcript:
+def asr(audio: Path, device: DeviceSettings, model: str = "asr", timestamps: bool = False) -> Transcript:
     """Speech to text on the device."""
     span = 120
     windows = pcm16_windows(audio, span)
     m = resolve_model(model)
     lines: list[str] = []
     failed = 0
-    with device_lock(), borrowed(m):
+    with device_lock(), borrowed(m, device):
         for i, w in enumerate(windows):
             r = attempt(recognize, w)
             if r.failed and r.kind in ["auth", "locked", "unreachable"]:

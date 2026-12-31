@@ -1,4 +1,11 @@
-from tooldef import service, Record, Json, Stream, get, post, delete
+from typing import Annotated
+from tooldef import service, Record, Json, Stream, Settings, S, get, post, delete
+
+class ChatSettings(Settings):
+    model: Annotated[str, S("chat.model", env="CHAT_MODEL")] = "llama3.2"
+
+class EmbedSettings(Settings):
+    model: Annotated[str, S("embed.model", env="EMBED_MODEL")] = "nomic-embed-text"
 
 # A local model server with an Ollama-style HTTP API: no auth, one base, JSON in and out.
 llm = service(

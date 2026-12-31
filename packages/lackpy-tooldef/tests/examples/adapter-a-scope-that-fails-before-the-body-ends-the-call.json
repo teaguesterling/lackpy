@@ -1,0 +1,92 @@
+{
+ "name": "adapter-a-scope-that-fails-before-the-body-ends-the-call",
+ "file": "say",
+ "tool": "say",
+ "params": {
+  "text": "hi"
+ },
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": [
+       "tts"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "tts"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/audio/speech",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "$bytes": "RIFFhi"
+     }
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {
+    "tts": true,
+    "asr": true,
+    "fast": true
+   },
+   "default": false
+  },
+  "model_roles": {
+   "by_arg": {
+    "tts": [
+     "tts"
+    ],
+    "asr": [
+     "asr"
+    ],
+    "fast": [
+     "fast"
+    ]
+   },
+   "default": []
+  },
+  "device_lock": {
+   "scope": true,
+   "enter_raises": "no lock"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter device_lock failed: no lock"
+  },
+  "log": [
+   {
+    "method": "GET",
+    "path": "/models/"
+   }
+  ]
+ }
+}

@@ -7,7 +7,7 @@ from tooldef import direct
 from tooldef.check import check
 from tooldef.source import load_file
 
-BASE = '''from tooldef import tool, service, store, adapter, Record, get, setting
+BASE = '''from tooldef import tool, service, store, adapter, Record, get
 svc = service("svc", bases={"a": "{addr}"}, config={"addr": str}, errors={404: "gone"}, timeout=10)
 class Out(Record):
     n: int

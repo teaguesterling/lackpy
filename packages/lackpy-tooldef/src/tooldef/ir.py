@@ -3,7 +3,7 @@ import ast
 
 from .check import check_report
 from .source import (Defs, PARAM_META, EFFECT_ORDER, body_of, callee, calls_in, docstring, effect_of, op_effect, params_of,
-                     parse_type, record_fields, store_call, store_info, TOOLDEF_NAMES)
+                     parse_type, record_fields, settings_fields, store_call, store_info, TOOLDEF_NAMES)
 
 
 # ---- AST <-> plain dicts (the body encoding) ---------------------------------------------------
@@ -54,21 +54,26 @@ def _lit(node):
 def param_ir(name, ty, default, meta):
     p = {"name": name, "type": str(ty) if ty is not None else None, "required": default is None, "default": None}
     if default is not None:
-        if isinstance(default, ast.Call) and callee(default) == "setting":
-            p["setting"] = _lit(default.args[0])
-            p["default"] = _lit(default.args[1])
-            env = next((k.value for k in default.keywords if k.arg == "env"), None)
-            if env is not None:
-                p["env"] = _lit(env)                      # a hint; the language has no environment access
-        else:
-            p["default"] = _lit(default)
+        p["default"] = _lit(default)
         p["required"] = False
     if ty is not None and ty.kind == "opt" and default is None:
         p["required"] = True
     if ty is not None and ty.kind == "lit":
         p["choices"] = list(ty.arg)
-    p.update({k: v for k, v in meta.items() if k in PARAM_META})      # setting, default, required are not hints
+    p.update({k: v for k, v in meta.items() if k in PARAM_META})      # default and required are not hints
     return p
+
+
+def params_ir(defs, fn):
+    """the parameters of a def; one whose type is a settings class has `settings` = the class name (R94)."""
+    out = []
+    for p in params_of(fn):
+        pi = param_ir(*p)
+        d = defs.get(p[1].arg) if p[1] is not None and p[1].kind == "name" else None
+        if d is not None and d.kind == "settings":
+            pi["settings"] = d.name
+        out.append(pi)
+    return out
 
 
 def path_template(node):
@@ -96,6 +101,10 @@ def def_ir(defs, d):
                 "fields": [{"name": n, "type": str(t), "default": node_to_dict(v) if v is not None else None,
                             **{k: m[k] for k in ("label", "unit") if k in m}}          # display hints
                            for n, t, v, m in record_fields(d)]}
+    if d.kind == "settings":
+        return {"kind": "settings", "name": d.name, "order": list(defs.defs).index(d.name),
+                "fields": [{"name": f["field"], "type": str(f["ty"]), "default": node_to_dict(f["default"]), "setting": f["name"], "env": f["env"]}
+                           for f in settings_fields(d)]}
     if d.kind == "store":
         i = store_info(d)
         return {"kind": "store", "name": d.name, "store": i["name"], "type": str(i["ty"]), "per": i["per"],
@@ -104,7 +113,7 @@ def def_ir(defs, d):
         return {"kind": "service", "name": d.name, "node": node_to_dict(d.node.value)}
     if d.kind == "op":
         return op_ir(d)
-    base = {"kind": d.kind, "name": d.name, "params": [param_ir(*p) for p in params_of(d.node)],
+    base = {"kind": d.kind, "name": d.name, "params": params_ir(defs, d.node),
             "returns": str(parse_type(d.node.returns)[0]), "effect": d.opts.get("effect"),
             "opts": {k: (ast.unparse(v) if isinstance(v, ast.AST) else sorted(v) if isinstance(v, (set, frozenset)) else v)
                      for k, v in d.opts.items()}}
@@ -213,7 +222,7 @@ def state_of(defs, names):
 def build_tool_ir(defs: Defs, name):
     d = defs.get(name)
     assert d is not None and d.kind == "tool", f"{name} is not a tool"
-    ps = [param_ir(*p) for p in params_of(d.node)]
+    ps = params_ir(defs, d.node)
     ret = parse_type(d.node.returns)[0]
     comp = effect_of(defs, name)
     decl = d.opts.get("effect")

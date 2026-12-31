@@ -1,5 +1,8 @@
 """Stage c: IR -> a tool record for a web surface. Fields the source does not carry (system-routes prefixes, media type) are inferred."""
 
+from .ir import dict_to_node
+from .source import literal_value
+
 DATA_TYPES = {"str": "str", "int": "int", "float": "float", "bool": "bool", "bytes": "bytes", "Path": "str",
               "Secret": "str"}
 SYSTEM_PREFIXES = ("/sys/", "/statistics/")
@@ -22,7 +25,7 @@ def param_record(p):
     base = (p["type"] or "").split(" | ")[0]
     out = {"name": p["name"], "type": data_type(p["type"]), "format": p.get("format") or ("path" if base == "Path" else None),
            "required": p["required"], "default": p["default"], "help": p.get("help")}
-    for k in ("choices", "min", "max", "pattern", "setting", "env"):
+    for k in ("choices", "min", "max", "pattern"):
         if k in p:
             out[k] = p[k]
     return out
@@ -49,6 +52,17 @@ def display(t):
     return {"columns": t.get("columns"), "fields": fields}
 
 
+def settings_of(t):
+    """each settings class that the tool needs, with its fields: {class: [{field, name, type, default, env}]} (R94, spec 6.3.8)."""
+    out = {}
+    for p in t["params"]:
+        d = t["defs"].get(p.get("settings"))
+        if d is not None:
+            out[d["name"]] = [{"field": f["name"], "name": f["setting"], "type": f["type"], "default": literal_value(dict_to_node(f["default"])),
+                               "env": f["env"]} for f in d["fields"]]
+    return out
+
+
 def describe(t):
     returns = t["returns"] or ""
     has_in = any((p["type"] or "").split(" | ")[0] in ("bytes", "Path") for p in t["params"])
@@ -56,7 +70,9 @@ def describe(t):
     return {
         "name": t["name"],
         "title": (t["doc"].splitlines() or [""])[0],
-        "params": [param_record(p) for p in t["params"]],
+        "params": [param_record(p) for p in t["params"] if "settings" not in p],      # a settings parameter is not for the person
+        "requires": [p["settings"] for p in t["params"] if "settings" in p],
+        "settings": settings_of(t),
         "run": {"module": f"tools/{t['name']}.js", "function": "run"},
         "calls": [{"method": c["method"], "base": c["base"], "path": c["path"]} for c in t["calls"]],
         "effect": t["effect"],

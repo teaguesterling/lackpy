@@ -1,7 +1,7 @@
 """The direct run (spec 14, "python (direct)"): the tool file itself, imported as Python, is the reference.
 
     mod = direct.load("tools/load.py")          # check first; a file with a diagnostic is refused
-    r = direct.run(mod.load, svc, adapters, stores=..., settings=..., model="fast")
+    r = direct.run(mod.load, svc, adapters, stores=..., settings={"load.timeout": 60}, model="fast")
 
 `run` has the contract of the generated module's `run`: it returns {"value", "json", "flags", "notes"} and raises ToolFail.
 The names a tool file imports from `tooldef` are in `tooldef.lang`; the built-ins and the run time are those of rt.py.
@@ -135,13 +135,14 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
     ctx = Ctx(svc, adapters, settings, service.errors if service else {}, service.timeout if service else 10, stores=stores,
               error_text=service.error_text if service else None,
               **{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v})
-    ctx.emitted = []
     kw = {}
     for p in inspect.signature(f).parameters.values():
+        cls = p.annotation if isinstance(p.annotation, type) and issubclass(p.annotation, lang.Settings) else None
         if p.name in params:
-            kw[p.name] = params.pop(p.name)
-        elif isinstance(p.default, lang._Setting):
-            kw[p.name] = ctx.setting(p.default.name, p.default.default)
+            v = params.pop(p.name)
+            kw[p.name] = cls(**v) if cls is not None and isinstance(v, dict) else v          # a settings value: an instance or a plain object
+        elif cls is not None:
+            kw[p.name] = cls.from_settings(ctx)                                               # R94: the surface fills it
         elif p.default is p.empty:
             raise TypeError(f"missing argument {p.name!r}")
         else:
@@ -155,8 +156,6 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
             out = tool(**kw)
             if isinstance(out, types.GeneratorType):
                 out = list(out)
-            elif out is None and isinstance(f.__annotations__.get("return"), tuple) and f.__annotations__["return"][0] == "Stream":
-                out = ctx.emitted
         except IndexError as e:
             raise ToolFail("index", str(e))
         except (ZeroDivisionError, rt.RangeFail) as e:     # R79, R80: a value that an operation cannot take

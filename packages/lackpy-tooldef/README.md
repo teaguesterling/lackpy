@@ -22,8 +22,9 @@ tools. The front end reads the file with `ast`, never imports or runs it, and ch
 
 - **Display hints.** A record field may carry `H(label="...", unit="...")` inside `Annotated`. A tool may carry
   `columns=[...]`, a list of fields of its returned record. A surface may ignore every hint. `describe` emits them under `display`.
-- **Settings.** `setting("name", default, env="NAME")`. The `env` value is a hint that names a source. The language has
-  no environment access. A surface that has an environment does a plain lookup.
+- **Settings (R94).** `class X(Settings)` with fields `Annotated[T, S("name", env="NAME")] = literal`; a tool, helper or scope
+  takes one as a parameter of that class. `setting(...)` is withdrawn. The `env` value is a hint that names a source. The language
+  has no environment access. A surface that has an environment does a plain lookup.
 - **State.** One kind: `store("name", T, default=..., per=service)`, with `get()`, `set(v)` and, on a list type,
   `append(x)`. `describe` lists each store a tool uses, and the ops it calls.
 - **`best_effort=True`** is for a list store only. A failed `append` then becomes a note and the tool continues. A failed
@@ -60,7 +61,7 @@ recorded result, so every target is held to the same cases. The file holds no Py
  "name": "usage-tie-keeps-first-seen-order",          // the file stem
  "file": "usage", "tool": "usage",                    // the tool file in tests/tools, and the tool in it
  "params": {"limit": 3},                              // arguments; {"$bytes": "text"} is bytes, one byte for each character
- "settings": {"load.timeout": 6},                     // optional: setting values
+ "settings": {"load.timeout": 6},                     // optional: setting values, by setting name (the surface fills the class)
  "today": "2026-01-07",                               // optional: pins iso_date
  "targets": ["python"],                              // optional: the targets the example is for (default: all)
  "clock": "fake",                                     // optional: a clock at 0 that sleep() moves, and nothing else
@@ -94,7 +95,7 @@ The tool file is also Python. `from tooldef import tool, fn, Record, ...` gives 
 ```python
 from tooldef import direct
 mod = direct.load("tests/tools/load.py")        # runs the check first; a file with a diagnostic raises CheckFailed
-out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fast")   # the contract of a generated run()
+out = direct.run(mod.load, svc, adapters, stores=binding, settings={}, model="fast", cfg=mod.LoadSettings(wait=6))   # the contract of a generated run()
 ```
 
 The built-ins and the run time are the functions in `rt.py`, imported, not copied. A construct in a tool file means what it
@@ -135,10 +136,42 @@ through the direct run.
   int in the range of 2**53 - 1. The shell generator is not built; it must refuse a float.
 
 The direct run executes only a tree that the checker passed whole (R90). The checker holds a closed list of top-level forms
-(`tooldef/toplevel.py`): imports, `name = service|store|secret|setting|bearer(...)`, `class X(Record)`, and decorated defs, with
+(`tooldef/toplevel.py`): imports, `name = service|store|secret|bearer(...)`, `class X(Record)` or `class X(Settings)` (R94), and decorated defs, with
 literal and type forms only; it applies to the file and to each sibling. `load` runs the parsed trees the checker saw and reads no
 file twice. As a second barrier, the tree runs with no `open`, `eval`, `exec`, `compile`, `getattr` and an `__import__` that serves
 only tooldef, typing and the checked siblings.
+
+## Rulings of spec v1.1 (R91 to R96)
+
+- **Streams (R91).** A tool whose result is `Stream[T]` sends each item with `yield value`; `emit` is no longer a name. The body is
+  a plain generator in all three runs (an async generator in TypeScript), so a failure in it arrives when the stream is read, not
+  when the tool is called. `yield value` is allowed only as a statement in the body of such a tool. It is refused in a helper, in a
+  scope and in a tool with another result; `yield from`, a bare `yield` in a tool, and a stream tool with no `yield value` are
+  refused. `return` in a stream tool only ends it.
+
+- **Settings (R94).** The surface fills a settings parameter: the caller of `run` gives `settings={"tts.voice": "M2"}`, by setting name,
+  or passes the class as a value (`cfg=Tts(voice="M2")`, or a plain object `{"voice": "M2"}`); a field with neither takes its literal
+  default. A tool only reads the fields. `describe` has `requires` (the classes that the tool takes) and `settings` (each class, its
+  fields, setting names, defaults and env hints); a settings parameter is not in `params`, as it is not for the person. A settings
+  class is a parameter type only: not a result, a record field, a store type or a list item, and no tool builds one. Two classes may
+  name one setting only with the same type and default.
+
+- **The failure contract for adapters (R95).** The runtime guards each adapter call (`ctx.adapter("name")` in the generated runs, the
+  same guard in the direct run). A failure with a kind that the adapter did not declare in `errors=`, and any other exception, becomes
+  a failure of the reserved kind `adapter`, with the message `adapter NAME failed with the undeclared kind 'K': TEXT` or
+  `adapter NAME failed: TEXT` (the first line of the cause, 200 characters at most). `attempt` catches it. A scope adapter that fails
+  before the body ends the call and the body does not run; one that fails after a body that gave a result keeps the result and the
+  failure becomes a flag; after a body that failed the failure is dropped (rule 9.2.4). An example may give an adapter `fails`
+  (`{"kind", "message"}`), `raises` (a foreign exception), or, for a scope, `enter_raises` and `exit_raises`: see `tests/examples/adapter-*`.
+  `attempt` on a function whose result is `Stream[T]` is refused. The reserved kinds are the table of spec 8.5.2 (`http`, `unreachable`,
+  `timeout`, `protocol`, `adapter`, `store`, `sealed`, `conflict`, `offline`, `index`, `value`); a service map or an adapter may not
+  name one. `rt.js` and `rt.d.ts` are `rt.ts` compiled again (tsc 5.4.5; the same flags give the old files from the old source).
+
+- **`Result[T]` is closed (R96).** `attempt` makes a `Result`, a local value with two states: `value` in the ok state, and `kind`, `message`
+  and `status` in the failed state. The checker narrows by `r.ok` or `r.failed` in an `if`, a conditional expression and the left side
+  of `and`, and refuses a read in the other state. It also refuses `Result` as a parameter, return, record-field, list-item or store
+  type or a local annotation, and a call that constructs one. Before this change the checker enforced the read of `value` only.
+  A helper returns a value or fails; its caller uses `attempt`. No fitted tool file broke a new rule.
 
 ## The TypeScript target
 

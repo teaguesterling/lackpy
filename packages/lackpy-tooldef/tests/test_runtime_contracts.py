@@ -50,7 +50,7 @@ def mod_of(src, head=HEAD, tool="t"):
 
 
 # ---- reserved error kinds ------------------------------------------------------------------------------
-RESERVED = ["unreachable", "timeout", "protocol", "index", "value", "store", "sealed", "conflict", "offline"]
+RESERVED = ["http", "unreachable", "timeout", "protocol", "adapter", "index", "value", "store", "sealed", "conflict", "offline"]     # spec 8.5.2 (R95 adds http and adapter)
 
 
 def test_kinds_the_reserved_kinds_are_the_spec_list_and_locked_is_not_one():

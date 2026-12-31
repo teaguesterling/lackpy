@@ -64,7 +64,7 @@ class ReplaySvc:
         n = self.count[key] = self.count.get(key, 0) + 1
         r = replies[min(n, len(replies)) - 1]
         if "error" in r:
-            raise {"unreachable": ConnectionRefusedError, "timeout": TimeoutError}[r["error"]](f"{method} {path}")
+            raise {"unreachable": ConnectionRefusedError, "timeout": TimeoutError}[r["error"]](r.get("message", f"{method} {path}"))
         return r["status"], dec(r["body"])
 
 
@@ -98,16 +98,30 @@ class MemStore:
         self.data.setdefault(name, []).append(json.loads(json.dumps(item)))
 
 
-def adapter(spec, name, log):
+def adapter(spec, name, log, fail_t):
+    """An adapter of an example. `fails` raises the run time's failure, `raises` a foreign exception (R95); a scope adapter may fail
+    before the body (`enter_raises`) or after it (`exit_raises`). `fail_t` is the ToolFail class of the run that is replayed."""
     if spec.get("scope"):
         @contextlib.contextmanager
         def scope(*_a):
+            if spec.get("enter_raises"):
+                raise RuntimeError(spec["enter_raises"])
             log.append("lock")
             try:
                 yield
             finally:
                 log.append("unlock")
+            if spec.get("exit_raises"):
+                raise RuntimeError(spec["exit_raises"])
         return scope
+    if "fails" in spec:
+        def fails(*_a):
+            raise fail_t(spec["fails"]["kind"], spec["fails"]["message"])
+        return fails
+    if "raises" in spec:
+        def raises(*_a):
+            raise RuntimeError(spec["raises"])
+        return raises
     if "returns" in spec:
         return lambda *_a: dec(spec["returns"])
     return lambda *a: dec(spec["by_arg"].get(str(a[0]), spec["default"]))
@@ -127,7 +141,8 @@ def replay(ex, m=None, direct=False):
     m = m or module_for(ex)
     log, clock = [], Clock()
     svc = ReplaySvc(ex["replies"], log)
-    ad = SimpleNamespace(**{n: adapter(s, n, log) for n, s in ex["adapters"].items()})
+    fail_t = d.ToolFail if direct else m.ToolFail
+    ad = SimpleNamespace(**{n: adapter(s, n, log, fail_t) for n, s in ex["adapters"].items()})
     store = None if ex.get("no_store") else MemStore(ex.get("store_before", {}), ex.get("store_fail"))
     if "today" in ex:
         import datetime
@@ -141,7 +156,6 @@ def replay(ex, m=None, direct=False):
         kw.update(clock=clock.now, sleep=clock.sleep)
     out = {}
     run = (lambda *a, **k: d.run(getattr(m, ex["tool"]), *a, **k)) if direct else m.run
-    fail_t = d.ToolFail if direct else m.ToolFail
     try:
         r = run(svc, ad, **kw, **dec(ex["params"]))
         out.update(json=enc(r["json"]), flags=r["flags"], notes=r["notes"])
@@ -156,10 +170,11 @@ def replay(ex, m=None, direct=False):
 
 
 def same(a, b, rel=1e-9):
-    """Equal as JSON, except that a float compares with a relative tolerance (R85.7). Two ints in the safe range compare with ==."""
+    """Equal as JSON, except that a float compares with a relative tolerance (R85.7). Two whole numbers always compare with ==
+    (R101): the tolerance never hides a difference between two ints, whatever their size."""
     if isinstance(a, bool) or isinstance(b, bool):
         return a is b
-    if isinstance(a, int) and isinstance(b, int) and abs(a) <= 2**53 - 1 and abs(b) <= 2**53 - 1:
+    if isinstance(a, int) and isinstance(b, int):
         return a == b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return a == b or abs(a - b) <= rel * max(abs(a), abs(b))

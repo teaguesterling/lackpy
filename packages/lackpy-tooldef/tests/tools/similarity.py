@@ -1,14 +1,14 @@
-from tooldef import tool, Record, fail, setting, sqrt, enumerate
-from llm import embed_op
+from tooldef import tool, Record, fail, sqrt, enumerate
+from llm import embed_op, EmbedSettings
 
 class Similar(Record):
     model: str
     cosine: float
 
 @tool(effect="infer")
-def similarity(a: str, b: str, model: str = setting("embed.model", "nomic-embed-text", env="EMBED_MODEL")) -> Similar:
+def similarity(a: str, b: str, cfg: EmbedSettings) -> Similar:
     """The cosine of two texts: 1 for the same direction, 0 for none, -1 for the opposite."""
-    r = embed_op(model, [a, b])
+    r = embed_op(cfg.model, [a, b])
     if len(r.embeddings) != 2:
         fail("protocol", f"asked for 2 vectors, got {len(r.embeddings)}")
     u = r.embeddings[0]

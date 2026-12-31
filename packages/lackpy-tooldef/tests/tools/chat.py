@@ -1,5 +1,5 @@
-from tooldef import tool, Record, Json, fail, flag, coalesce, setting, store
-from llm import chat_op, ChatBody, ChatMessage
+from tooldef import tool, Record, Json, fail, flag, coalesce, store
+from llm import chat_op, ChatBody, ChatMessage, ChatSettings
 
 recent = store("recent-prompts", list[str], default=[])
 
@@ -10,9 +10,9 @@ class ChatAnswer(Record):
     reply_tokens: int
 
 @tool(effect="infer", exit={"cut": 1})
-def chat(prompt: str, model: str = setting("chat.model", "llama3.2", env="CHAT_MODEL"),
-         options: Json | None = None) -> ChatAnswer:
+def chat(prompt: str, cfg: ChatSettings, options: Json | None = None) -> ChatAnswer:
     """One question and one whole answer, with no stream."""
+    model = cfg.model
     if len(prompt.strip()) == 0:
         fail("empty", "nothing to ask")
     recent.append(prompt)
