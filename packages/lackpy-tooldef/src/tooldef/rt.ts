@@ -431,7 +431,7 @@ export function mkRec(def: RecDef, kw: Record<string, any>): any {
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
 export function decode(s: Schema, v: any, where = "reply"): any {
   const bad = (why: string): never => {
-    throw new ToolFail("protocol", `${where}: ${why}`);
+    throw new ToolFail("protocol", untrustedText(`${where}: ${why}`));
   };
   switch (s.k) {
     case "json":
@@ -626,8 +626,8 @@ export class Ctx {
     try {
       reply = await this.svc.request(req);
     } catch (e: any) {
-      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ToolFail("timeout", String(e.message ?? e));
-      throw new ToolFail("unreachable", String(e?.message ?? e));
+      if (e && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ToolFail("timeout", untrustedText(String(e.message ?? e)));
+      throw new ToolFail("unreachable", untrustedText(String(e?.message ?? e)));
     }
     let body: any = reply.body;
     if (!(reply.status >= 200 && reply.status < 300)) {

@@ -157,7 +157,7 @@ def to_body(v):
 def decode(tp, v, where="reply"):
     """Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`."""
     def bad(why):
-        raise ToolFail("protocol", f"{where}: {why}")
+        raise ToolFail("protocol", untrusted_text(f"{where}: {why}"))
     if tp is Json or tp is object:
         return v
     origin = typing.get_origin(tp)
@@ -463,9 +463,9 @@ class Ctx:
         try:
             status, body = self.svc.request(**req)
         except TimeoutError as e:
-            raise ToolFail("timeout", str(e))
+            raise ToolFail("timeout", untrusted_text(str(e)))
         except OSError as e:
-            raise ToolFail("unreachable", str(e))
+            raise ToolFail("unreachable", untrusted_text(str(e)))
         if not (200 <= status < 300):
             text = body.get(self.error_text) if self.error_text and isinstance(body, dict) else None     # R85.1
             raise ToolFail(self.errors.get(status, "http"), untrusted_text(text) if isinstance(text, str) else f"{method} {path}: HTTP {status}", status)

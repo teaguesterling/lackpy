@@ -424,7 +424,7 @@ export function mkRec(def, kw) {
 /** Check the shape of a decoded reply once, at the op boundary. A mismatch is kind `protocol`. */
 export function decode(s, v, where = "reply") {
     const bad = (why) => {
-        throw new ToolFail("protocol", `${where}: ${why}`);
+        throw new ToolFail("protocol", untrustedText(`${where}: ${why}`));
     };
     switch (s.k) {
         case "json":
@@ -653,8 +653,8 @@ export class Ctx {
         }
         catch (e) {
             if (e && (e.name === "TimeoutError" || e.name === "AbortError"))
-                throw new ToolFail("timeout", String(e.message ?? e));
-            throw new ToolFail("unreachable", String(e?.message ?? e));
+                throw new ToolFail("timeout", untrustedText(String(e.message ?? e)));
+            throw new ToolFail("unreachable", untrustedText(String(e?.message ?? e)));
         }
         let body = reply.body;
         if (!(reply.status >= 200 && reply.status < 300)) {
