@@ -1,7 +1,7 @@
 """R110 (14.3.22): raw text on standard input. jq 1.7.0 and 1.7.1 break a multibyte character at a read-block edge when they read RAW standard input
 (`-R`): 250 000 characters of mixed width came back as 250 111. The runtime reads raw text with `--rawfile s /dev/stdin`; this test proves that on every
 jq and shell of TOOLDEF_SHELLS (a character of 2, 3 and 4 bytes, each shifted by 0 to 3 ASCII bytes, over many block edges; the text is compared, not
-its length), for the helpers and for the decoder of a JSON reply, which reads standard input too. The second half shows that `td_next` (read -d) reads
+its length), for the helpers and for the decoder of a JSON reply, which reads standard input too. The second half shows that `td_get` (read -d) reads
 items with backslashes, white space, newlines, an empty item and a missing final separator, and that the time grows in step with the length."""
 import json, shlex, shutil, subprocess, time
 
@@ -53,36 +53,36 @@ def test_the_json_decoder_keeps_every_multibyte_character_over_block_edges(tmp_p
         assert result(root, ex)["json"] == ex["params"]["text"], (label, name)
 
 
-# ---- read -d in td_next ---------------------------------------------------------------------------------------------
+# ---- read -d in td_get ---------------------------------------------------------------------------------------------
 ITEMS = ["back\\slash\\n\\t\\\\", "  lead and trail  ", "end\n\n", "", "\tx\ty\t", "last"]
 
 
 @needs_jq
 @pytest.mark.parametrize("label,cmd", SHELLS, ids=[s[0] for s in SHELLS])
-def test_td_next_reads_awkward_items(tmp_path, label, cmd):
+def test_td_get_reads_awkward_items(tmp_path, label, cmd):
     body = "".join(x + US for x in ITEMS)
     (tmp_path / "in").write_text(body)
-    script = ('TD_O=$(cat "%s/in"; printf x); TD_O=${TD_O%%x}; n=0; while [ -n "$TD_O" ]; do td_next; printf "%%s" "$TD_ITEM" > "%s/i$n"; n=$((n+1)); done; printf "%%s" $n > "%s/count"' % ((str(tmp_path),) * 3))
+    script = ('TD_O=$(cat "%s/in"; printf x); TD_O=${TD_O%%x}; td_open; n=0; while td_get; do printf "%%s" "$TD_ITEM" > "%s/i$n"; n=$((n+1)); done; td_close; printf "%%s" $n > "%s/count"' % ((str(tmp_path),) * 3))
     run_shell(cmd, script, tmp_path)
     assert (tmp_path / "count").read_text() == str(len(ITEMS)), label
     for i, x in enumerate(ITEMS):
         assert (tmp_path / f"i{i}").read_text() == x, (label, i)
     (tmp_path / "in").write_text("p" + US + "q")                       # a missing final separator: the rest is the last item, exact
-    script2 = 'TD_O=$(cat "%s/in"; printf x); TD_O=${TD_O%%x}; td_next; printf "%%s|" "$TD_ITEM" > "%s/o"; td_next; printf "%%s|" "$TD_ITEM" >> "%s/o"; printf "%%s" "$TD_O" >> "%s/o"' % ((str(tmp_path),) * 4)
+    script2 = 'TD_O=$(cat "%s/in"; printf x); TD_O=${TD_O%%x}; td_open; td_get; printf "%%s|" "$TD_ITEM" > "%s/o"; td_get; printf "%%s|" "$TD_ITEM" >> "%s/o"; td_close' % ((str(tmp_path),) * 3)
     run_shell(cmd, script2, tmp_path)
     assert (tmp_path / "o").read_text() == "p|q|", label
 
 
 @needs_jq
 @pytest.mark.parametrize("label,cmd", SHELLS, ids=[s[0] for s in SHELLS])
-def test_td_next_time_grows_with_the_length(tmp_path, label, cmd, capsys):
+def test_td_get_time_grows_with_the_length(tmp_path, label, cmd, capsys):
     times = {}
     for n in (250_000, 500_000, 1_000_000):
         (tmp_path / "in").write_text("b" * n + US + "zz" + US)
-        script = 'TD_O=$(cat "%s/in"; printf x); TD_O=${TD_O%%x}; td_next; td_next; [ "$TD_ITEM" = zz ]' % tmp_path
+        script = 'TD_O=$(cat "%s/in"; printf x); TD_O=${TD_O%%x}; td_open; td_get; td_get; td_close; [ "$TD_ITEM" = zz ]' % tmp_path
         t = time.perf_counter()
         run_shell(cmd, script, tmp_path)
         times[n] = time.perf_counter() - t
     with capsys.disabled():
-        print(f"\n# td_next {label}: " + ", ".join(f"{n}: {t:.2f} s" for n, t in times.items()))
+        print(f"\n# td_get {label}: " + ", ".join(f"{n}: {t:.2f} s" for n, t in times.items()))
     assert times[1_000_000] < 8 * max(times[250_000], 0.2), times        # linear gives 4, quadratic 16
