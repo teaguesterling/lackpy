@@ -19,9 +19,10 @@ permissions:
   contents: read
 
 env:
-  # With node and tsc both present, exactly one test skips: the example that
-  # is not for the TypeScript target. Any other skip means a tool is missing.
-  EXPECTED_SKIPS: "1"
+  # A skip means a missing tool and nothing else (R107): an example that is not for a
+  # target, and a case of a tool that the shell generator refuses, are not collected.
+  # With node, tsc, jq and zsh present, no test skips.
+  EXPECTED_SKIPS: "0"
   TYPESCRIPT_VERSION: "5.6.3"
 
 jobs:
@@ -47,9 +48,15 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/tsc" --no-audit --no-fund "typescript@${TYPESCRIPT_VERSION}"
           echo "TOOLDEF_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc" >> "$GITHUB_ENV"
+      - name: Install the shell tools (test-only)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq zsh
       - name: Show tool versions
-        run: node --version && "$TOOLDEF_TSC" --version
+        run: node --version && "$TOOLDEF_TSC" --version && jq --version && zsh --version && bash --version | head -1
       - name: Run tests
+        env:
+          TOOLDEF_SHELLS: "host=bash;zsh=zsh"
         run: pytest packages/lackpy-tooldef/tests -q -rs --junitxml="$RUNNER_TEMP/tooldef.xml"
       - name: Fail on a skip that needs node or tsc
         run: |
@@ -60,6 +67,6 @@ jobs:
           skipped, tests = int(suite.get("skipped")), int(suite.get("tests"))
           want = int(os.environ["EXPECTED_SKIPS"])
           print(f"tests={tests} skipped={skipped} expected_skips={want}")
-          if tests == 0 or skipped > want:
-              raise SystemExit(f"{skipped} skipped, expected at most {want}: node or tsc is missing")
+          if tests == 0 or skipped != want:
+              raise SystemExit(f"{skipped} skipped, expected {want}: a test tool is missing")
           PY

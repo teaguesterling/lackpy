@@ -7,8 +7,9 @@ the reason, never a pass.
 import os, shlex, shutil
 
 import pytest
-from replay import applies, check, example_files, load_example
-from replay_sh import prepare, result, run_cases
+from replay import applies, check, example_files, example_files_for, load_example
+from replay_sh import prepare, result, run_cases, tool_text
+from tooldef.gen_sh import Refuse
 
 FILES = example_files()
 SHELLS = [s.split("=", 1) for s in os.environ.get("TOOLDEF_SHELLS", "host=bash").split(";") if s.strip()]
@@ -32,13 +33,9 @@ def ran(request, tmp_path_factory):
     return {"root": root, "cases": cases, "refused": refused, "version": version}
 
 
-@pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", [f for f in example_files_for("shell") if not isinstance(tool_text(load_example(f)), Refuse)], ids=lambda p: p.stem)
 def test_shell_replays_the_example(ran, path):
     ex = load_example(path)
-    if not applies(ex, "shell"):
-        pytest.skip("the example is not for the shell target")
-    if ex["name"] in ran["refused"]:
-        pytest.skip(f"the generator refuses this tool: {ran['refused'][ex['name']]}")
     got = result(ran["root"], ex)
     assert got is not None, "the shell wrote no result"
     assert check(ex, got) == [], f"{ran['version']}"
