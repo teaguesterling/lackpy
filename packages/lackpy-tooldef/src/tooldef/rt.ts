@@ -304,10 +304,10 @@ export function entries(d: Record<string, any>): Entry[] {
   return Object.entries(d).map(([key, value]) => ({ key, value }));
 }
 
-/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
- *  bidirectional override is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
+ *  bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
 export function untrustedText(s: string): string {
-  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+  return Array.from(s).slice(0, 500).join("").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]/g, "\ufffd");
 }
 
 export function json_int(v: any): number | null {      // R85.6

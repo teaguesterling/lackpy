@@ -253,12 +253,12 @@ def part(data, filename=None, content_type=None):
     return {"data": data, "filename": filename, "content_type": content_type}
 
 
-_UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+_UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]")
 
 
 def untrusted_text(s):
-    """R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
-    bidirectional override is replaced by U+FFFD. The cut comes first; the replacement keeps the length."""
+    """R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
+    bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut comes first; the replacement keeps the length."""
     return _UNSAFE_CHARS.sub("\ufffd", s[:500])
 
 

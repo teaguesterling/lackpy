@@ -106,8 +106,8 @@ export interface Entry {
     value: any;
 }
 export declare function entries(d: Record<string, any>): Entry[];
-/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1) and each
- *  bidirectional override is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
+/** R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
+ *  bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut counts code points, as Python does, not UTF-16 units. */
 export declare function untrustedText(s: string): string;
 export declare function json_int(v: any): number | null;
 export declare function enumerate(xs: any[]): [number, any][];
