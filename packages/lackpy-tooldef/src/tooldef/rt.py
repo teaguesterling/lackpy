@@ -1,6 +1,6 @@
 """Runtime for generated tool modules. Standard library only. The generator pastes this file at the top of each module."""
 from __future__ import annotations
-import contextlib, datetime, math, re, time, types, typing, urllib.parse
+import ast, contextlib, datetime, math, re, time, types, typing, urllib.parse
 from typing import Literal
 
 Path = str
@@ -54,6 +54,35 @@ _NS = {"str": str, "int": int, "float": float, "bool": bool, "bytes": bytes, "li
        "Path": Path, "Secret": Secret, "Json": Json, "Literal": Literal, "Stream": Stream, "Result": Result}
 
 
+def _read_annotation(n, ns):
+    """An annotation node -> the type object, with no eval: names come from `ns`, and only the forms of a type are read."""
+    if isinstance(n, ast.Constant):
+        if n.value is None:
+            return None
+        raise TypeError(f"an annotation may not hold the constant {n.value!r} outside Literal[...]")
+    if isinstance(n, ast.Name):
+        if n.id.startswith("__") or n.id not in ns:
+            raise NameError(n.id)
+        return ns[n.id]
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.BitOr):
+        return _read_annotation(n.left, ns) | _read_annotation(n.right, ns)
+    if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id in _ANN_HEADS:
+        head, sl = n.value.id, n.slice
+        els = sl.elts if isinstance(sl, ast.Tuple) else [sl]
+        if head == "Literal":
+            return Literal[tuple(ast.literal_eval(e) for e in els)]
+        if head == "Annotated":
+            return typing.Annotated[(_read_annotation(els[0], ns), *[_read_annotation(e, ns) for e in els[1:]])]
+        return ns[head][tuple(_read_annotation(e, ns) for e in els)] if len(els) > 1 else ns[head][_read_annotation(els[0], ns)]
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _ANN_CALLS and n.func.id in ns:
+        return ns[n.func.id](*[ast.literal_eval(a) for a in n.args], **{k.arg: ast.literal_eval(k.value) for k in n.keywords})
+    raise TypeError(f"not a type form: {ast.dump(n)[:60]}")
+
+
+_ANN_HEADS = {"list", "dict", "Literal", "Annotated", "Stream", "Result"}
+_ANN_CALLS = {"P", "H", "setting", "secret", "bearer"}
+
+
 class Record:
     """A record: annotated fields, optional defaults, no methods. Fields are read from the class annotations."""
     _fields_cache = None
@@ -67,8 +96,7 @@ class Record:
                 for n, a in klass.__dict__.get("__annotations__", {}).items():
                     if klass is Record:
                         continue
-                    # eval is safe here: `a` is an annotation string the generator copied from a checked tool source file
-                    tp = eval(a, ns) if isinstance(a, str) else a
+                    tp = _read_annotation(ast.parse(a, mode="eval").body, ns) if isinstance(a, str) else a
                     out.append((n, tp, klass.__dict__.get(n, _MISSING)))
             cls._fields_cache = out
         return cls._fields_cache
