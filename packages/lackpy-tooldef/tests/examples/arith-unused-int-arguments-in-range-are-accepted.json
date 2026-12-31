@@ -1,0 +1,17 @@
+{
+ "name": "arith-unused-int-arguments-in-range-are-accepted",
+ "file": "arith",
+ "tool": "ignores",
+ "params": {
+  "a": 9007199254740991,
+  "xs": [
+   -9007199254740991
+  ]
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "json": 1
+ }
+}

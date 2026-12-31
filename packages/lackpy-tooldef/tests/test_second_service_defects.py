@@ -1,7 +1,6 @@
 """Defects found while fitting a second service (a local model server with an Ollama-style API, tests/tools/llm.py).
 
-Each test states what the spec says and is marked `xfail(strict=True)`: it fails today, and it turns into an error the day
-the defect is fixed, so the marker is then removed. None of these is fixed here (the language is out of scope)."""
+Each test states what the spec says and is a plain assert. Each defect found was fixed; the test now keeps it fixed."""
 import shutil, subprocess
 
 import pytest

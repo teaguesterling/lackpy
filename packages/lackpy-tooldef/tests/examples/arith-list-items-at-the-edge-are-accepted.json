@@ -1,0 +1,17 @@
+{
+ "name": "arith-list-items-at-the-edge-are-accepted",
+ "file": "arith",
+ "tool": "total",
+ "params": {
+  "xs": [
+   9007199254740991,
+   -9007199254740991
+  ]
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "json": 0
+ }
+}

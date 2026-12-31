@@ -1,0 +1,20 @@
+{
+ "name": "arith-an-unused-list-item-beyond-2-pow-53-fails-value",
+ "file": "arith",
+ "tool": "ignores",
+ "params": {
+  "a": 1,
+  "xs": [
+   0,
+   -9007199254740992
+  ]
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ }
+}

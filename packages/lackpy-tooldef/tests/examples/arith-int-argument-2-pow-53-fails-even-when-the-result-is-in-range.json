@@ -1,0 +1,17 @@
+{
+ "name": "arith-int-argument-2-pow-53-fails-even-when-the-result-is-in-range",
+ "file": "arith",
+ "tool": "plus",
+ "params": {
+  "a": 9007199254740992,
+  "b": -1
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ }
+}

@@ -2,7 +2,7 @@
 import ast, keyword, pathlib, sys, itertools, types
 
 from .ir import dict_to_node
-from .source import safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, FREE_BUILTINS, TOOLDEF_NAMES
+from .source import int_arg_form, safe_type, literal_value, unsafe_op_expr, RESERVED_NAMES, FREE_BUILTINS, TOOLDEF_NAMES
 
 RT = pathlib.Path(__file__).with_name("rt.py").read_text()
 OP_OPTIONS = ("query", "json", "multipart", "headers", "timeout", "unwrap", "unwrap_optional", "stream", "done")
@@ -239,10 +239,12 @@ def generate(t):
     else:
         parts.append(f"def {name}({_signature(t['params'], {})}):\n" + _unparse_all(_stmts(t["body"], lower)))
     spec = [(p["name"], p["required"], p["default"]) for p in t["params"]]
+    int_args = [(p["name"], int_arg_form(p.get("type"))) for p in t["params"] if int_arg_form(p.get("type"))]
     sets = ", ".join(f"{p['name']!r}: ({p['settings']}, {tuple((f['name'], f['setting'], literal_value(dict_to_node(f['default']))) for f in defs[p['settings']]['fields'])!r})"
                      for p in t["params"] if "settings" in p)
     parts.append(f'''_PARAMS = {spec!r}
 _SETTINGS = {{{sets}}}
+_INT_ARGS = {int_args!r}
 TOOL = {t["name"]!r}
 
 
@@ -264,6 +266,7 @@ def run(svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, 
     if params:
         raise TypeError(f"unknown arguments {{sorted(params)}}")
     try:
+        check_args(kw, _INT_ARGS)
         out = {name}(ctx, **kw)
         if isinstance(out, types.GeneratorType):
             out = list(out)

@@ -1,0 +1,19 @@
+{
+ "name": "arith-list-item-2-pow-53-fails-even-when-the-sum-is-in-range",
+ "file": "arith",
+ "tool": "total",
+ "params": {
+  "xs": [
+   9007199254740992,
+   -1
+  ]
+ },
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "log": [],
+  "fail": {
+   "kind": "value"
+  }
+ }
+}
