@@ -449,6 +449,10 @@ class Checker:
             sends = [n.value for st in body for n in ast.walk(st)
                      if isinstance(n, ast.Expr) and isinstance(n.value, ast.Yield) and n.value.value is not None]
             self.ok_yield = {id(y) for y in sends}
+            for st in body:
+                for n in ast.walk(st):
+                    if isinstance(n, ast.Return) and n.value is not None:
+                        self.add("stream-return", f"{d.name} has a Stream result: `return value` is refused, a bare `return` ends the stream (R97)", n)
             if not sends:
                 self.add("yield", f"{d.name} has a Stream result and no `yield value` statement; a stream tool sends each item with yield (R91)", d.node)
 
