@@ -253,12 +253,13 @@ def part(data, filename=None, content_type=None):
     return {"data": data, "filename": filename, "content_type": content_type}
 
 
-_UNSAFE_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\u2060\ufeff]")
+_UNSAFE_CHARS = re.compile("[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890-\u0891\u08e2\u115f-\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ud800-\uf8ff\ufdd0-\ufdef\ufe0f\ufeff\ufff9-\ufffb\ufffe-\uffff\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U0001fffe-\U0001ffff\U0002fffe-\U0002ffff\U0003fffe-\U0003ffff\U0004fffe-\U0004ffff\U0005fffe-\U0005ffff\U0006fffe-\U0006ffff\U0007fffe-\U0007ffff\U0008fffe-\U0008ffff\U0009fffe-\U0009ffff\U000afffe-\U000affff\U000bfffe-\U000bffff\U000cfffe-\U000cffff\U000dfffe-\U000dffff\U000e0001\U000e0020-\U000e007f\U000efffe-\U0010ffff]")   # the clean set of spec 3.3.2.1, merged: D800-F8FF is surrogates and private use
 
 
 def untrusted_text(s):
-    """R98 F7: text that a service sent is untrusted. At most 500 code points; each control character (C0, DEL, C1), each
-    bidirectional override and mark, and each zero-width character is replaced by U+FFFD. The cut comes first; the replacement keeps the length."""
+    """R98 F7, R104, R105: text that a service sent is untrusted. At most 500 code points; each code point of the clean set (spec 3.3.2.1:
+    controls, line and paragraph separators, surrogates, private use, noncharacters, format characters, fillers) is replaced by U+FFFD.
+    The cut comes first; the replacement keeps the length. The set is a fixed list of ranges, the same in every target, not a Unicode category."""
     return _UNSAFE_CHARS.sub("\ufffd", s[:500])
 
 
