@@ -240,9 +240,16 @@ a non-zero return with no kind, or a kind the adapter did not declare, becomes k
 `adapter__<name>__enter` and `adapter__<name>__exit`; the generated `with` runs the exit part on every way out.
 
 Transport. `tooldef_http method base path query-json body-json timeout [stream-mode]` is one function; define it again to replace it. It prints
-`S <status>` (or `E timeout`, `E unreachable`) and then the body. The default uses `curl`, takes the base from `TOOLDEF_CONFIG_<name>`, and
+`S <status>` (or `E timeout [text]`, `E unreachable [text]`; the text is the cause) and then the body. The default uses `curl`, takes the base from `TOOLDEF_CONFIG_<name>`, and
 reads a secret from `TOOLDEF_SECRET_<name>_FILE` (a path) or `TOOLDEF_SECRET_<name>`. The secret reaches `curl` through a `-K` config on a
 descriptor, never in argv. A stream is read whole by the default function, then printed line by line.
+
+Messages from outside text (3.3.2). The error text of a service reply, the cause text of a transport failure and a decode message that
+quotes a key are cut to 500 code points; then each C0, DEL and C1 character, each bidirectional override and mark, and each zero-width
+character becomes U+FFFD. It is one `jq` filter (`TD_CLEAN` in `rt.sh`), the same set as `untrusted_text` in `rt.py`.
+
+Settings (R94). A settings class is a record that the entry fills before the tool runs. A class value given in the parameters
+(`{"cfg": {"model": "m"}}`) is used as it is; a field it leaves out takes its default.
 
 Stores. The file binding is `tooldef_store_get|set|append`, under `$TOOLDEF_STATE` or `${XDG_STATE_HOME:-~/.local/state}/tooldef`: `set` writes
 a temp file and renames it, `append` is one write, a list store is one JSON value on each line, folders are 0700 and files 0600. A store

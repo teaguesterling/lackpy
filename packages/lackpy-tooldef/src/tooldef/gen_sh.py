@@ -5,7 +5,8 @@ A value is held in shell variables named from the generator, never from data (14
 Every value from a service, a store or a caller is decoded by one exact jq call for the type (14.3.7) and checked against the type
 before it reaches arithmetic, an index, a printf format or a name (14.3.8). The file uses no eval, no namerefs, no associative arrays.
 
-Lowering that is kept in one small function each, for the merge with the v1.1 changes: `emit_stmt` (a stream item) and `setting_param`.
+A settings class (R94) is a record that the entry fills before the tool runs: for each field, the environment variable that the `env=`
+hint names, then the JSON object in TOOLDEF_SETTINGS, then the default (14.3.14). `emit_stmt` is `yield value` (R91).
 """
 import ast, json, pathlib, re
 
@@ -105,7 +106,7 @@ class Gen:
     def __init__(self, t):
         self.t = t
         self.defs = t["defs"]
-        self.recs = {n: d for n, d in self.defs.items() if d["kind"] == "record"}
+        self.recs = {n: d for n, d in self.defs.items() if d["kind"] in ("record", "settings")}     # a settings class has fields like a record
         self.fields = {}
         for n, d in self.recs.items():
             self.fields[n] = None                     # filled after names exist
@@ -124,6 +125,7 @@ class Gen:
         self.env = {}
         self.stores_used = {}
         self.rec_defs_done = set()
+        self.caller = False                           # True while the decoder of the caller's arguments is written (R98: out of range is kind value)
         self.exitmap = t["exit"] or {}
         self.svc = next((d for d in self.defs.values() if d["kind"] == "service"), None)
 
@@ -381,8 +383,9 @@ class Gen:
         if k == "bool":
             return f'(if type == "boolean" then . else {bad("bool")} end)'
         if k == "int":
+            mark = '"@value@" + ' if self.caller else ""                      # the shell turns this marker into kind value; a caller message starts with "params", so it cannot clash
             return (f'(if type == "number" and . == floor and . >= -{INT_MAX} and . <= {INT_MAX} then floor '
-                    f'elif type == "number" then error($w + ": " + tostring + " is not a whole number within 2**53 - 1") else {bad("int")} end)')
+                    f'elif type == "number" then error({mark}$w + ": " + tostring + " is not a whole number within 2**53 - 1") else {bad("int")} end)')
         if k == "json":
             return "."
         if k == "opt":
@@ -390,7 +393,7 @@ class Gen:
         if k == "list":
             return f'(if type == "array" then [.[] | ($w + "[]") as $w | {self.jq_dec(ty[1])}] else {bad("a list")} end)'
         if k == "dict":
-            return f'(if type == "object" then with_entries(.value |= (($w + "[]") as $w | {self.jq_dec(ty[1])})) else {bad("an object")} end)'
+            return f'(if type == "object" then with_entries(.key as $k | .value |= (($w + "." + $k) as $w | {self.jq_dec(ty[1])})) else {bad("an object")} end)'
         if k == "rec":
             name = ty[1]
             parts = []
@@ -421,10 +424,11 @@ class Gen:
         prog = (f'try ((if length != 1 then error("the reply is not one JSON value") else .[0] end) | '
                 f'(if [.. | (strings, (objects | keys[]))] | any(contains("\\u001f")) then error("a string holds the field separator U+001F") else . end) | '
                 f'{un} | {self.jq_dec(ty)} as $v | ["ok", {", ".join(e for _s, _k, _p, e in lv) or "empty"}]) '
-                f'catch ["err", (if type == "string" then . else tojson end)] | .[] | (., "\\u001f")')
+                f'catch ["err", ((if type == "string" then . else tojson end) | clean)] | .[] | (., "\\u001f")')
         L = [f'{name}() {{   # decode TD_BODY as {ty[0]}; TD_WHERE names the path',
-             f'  TD_O=$(printf \'%s\' "$TD_BODY" | jq -sj --arg w "$TD_WHERE" {sq(prog)} 2>/dev/null) || {{ tooldef_fail protocol "$TD_WHERE: the reply is not JSON"; return 1; }}',
-             '  td_next; if [ "$TD_ITEM" != ok ]; then td_next; tooldef_fail protocol "$TD_ITEM"; return 1; fi']
+             f'  TD_O=$(printf \'%s\' "$TD_BODY" | jq -sj --arg w "$TD_WHERE" "$TD_CLEAN"{sq(prog)} 2>/dev/null) || {{ tooldef_fail protocol "$TD_WHERE: the reply is not JSON"; return 1; }}',
+             '  td_next; if [ "$TD_ITEM" != ok ]; then td_next;' + (' case $TD_ITEM in "$TD_VAL"*) td_hard value "${TD_ITEM#"$TD_VAL"}"; return 1 ;; esac;' if self.caller else '')
+             + ' tooldef_fail protocol "$TD_ITEM"; return 1; fi']
         for s, kd, pr, _e in lv:
             nm = base + s
             chk = {"int": 'td_isint "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad int"; return 1; }',
@@ -845,8 +849,6 @@ class Gen:
                 dst = Ref(ty, f"{sname}__{pn}")
                 if pn in refs:
                     self.assign(dst, refs[pn])
-                elif p.get("setting") is not None:
-                    self.setting_param(dst, p)
                 elif not p["required"]:
                     self.setval(dst, p["default"])
                 else:
@@ -861,13 +863,18 @@ class Gen:
         finally:
             self.o = saved
 
-    def setting_param(self, dst, p):
-        """the value of a setting parameter when the caller gives none (one small function, for the merge with the settings record)"""
-        ty = dst.ty
-        self.w(f"td_setting {sq(p['setting'])} {sq(json.dumps(p['default']))} || return 1")
-        if ty[0] == "int":
-            self.w('td_isint "$TD_R" || { tooldef_fail protocol "setting ' + p["setting"] + ' is not an int"; return 1; }')
-        self.put(dst.base, dst.idx, '"$TD_R"')
+    def setting_line(self, dst, f):
+        """the shell lines that fill one field of a settings class: environment, then TOOLDEF_SETTINGS, then the default (14.3.14, R100)"""
+        ty = parse_ty(f["type"], self.recs)
+        if ty not in (("str",), ("int",), ("bool",)):
+            raise Refuse(f"a settings field of type {f['type']}")
+        env = f["env"]
+        if env is not None and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", env):
+            raise Refuse("an environment variable name")
+        default = self.lit_py(dict_to_node(f["default"]))
+        ev = f'"${{{env}+1}}" "${{{env}-}}"' if env else '"" ""'           # set or not, then the value: no indirect expansion
+        return (f"  if ! td_setting {sq(f['setting'])} {ty[0]} {sq(json.dumps(default))} {ev}; then td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; fi\n"
+                f"  {dst}=$TD_R")
 
     def adapter_errors(self, d):
         e = d.get("opts", {}).get("errors")
@@ -1466,8 +1473,8 @@ def _generate(t):
     for p in t["params"]:
         ty = parse_ty(p["type"], g.recs)
         d = ("none_",) if False else None
-        if p.get("setting") is not None:
-            pfields.append((p["name"], ("opt", ty), (None,)))
+        if "settings" in p:
+            pfields.append((p["name"], ("opt", ty), (None,)))      # a class value may be given (R94); without one the entry fills it from the settings
         elif p["required"]:
             pfields.append((p["name"], ty, None))
         else:
@@ -1488,17 +1495,15 @@ def _generate(t):
     fns.append(g.end_fn(tsn))
     for var, ops in g.stores_used.items():
         fns += g.gen_store_fns(var, ops)
+    g.caller = True
     pdec = g.decoder(("rec", "_Params"), tsn)
+    g.caller = False
     settings = []
     for p in t["params"]:
-        if p.get("setting") is not None:
-            ty = parse_ty(p["type"], g.recs)
-            g.o = []
-            g.ind = "    "
-            g.fn = tsn
-            g.setting_param(Ref(ty, f"{tsn}__{p['name']}"), p)
-            body = "\n".join(g.o).replace("|| return 1", "|| return 1")
-            settings.append(f'  if [ "${{{tsn}__{p["name"]}{FLAG}}}" = 1 ]; then\n{body}\n  fi')
+        if "settings" in p:
+            lines = [g.setting_line(f"{tsn}__{p['name']}__{f['name']}", f).replace("\n  ", "\n    ").replace("  if", "    if", 1)
+                     for f in t["defs"][p["settings"]]["fields"]]
+            settings.append(f'  if [ "${{{tsn}__{p["name"]}{FLAG}}}" = 1 ]; then\n' + "\n".join(lines) + "\n  fi")
     # output
     g.o, g.ind = [], "  "
     if stream:

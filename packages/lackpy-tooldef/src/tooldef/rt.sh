@@ -3,6 +3,7 @@
 [ -z "${ZSH_VERSION:-}" ] || emulate -R ksh
 LC_COLLATE=C; export LC_COLLATE
 TD_US=$'\037'
+TD_VAL='@value@'                 # marks a decode message that is kind value, not protocol (an argument beyond 2**53 - 1, R98)
 TD_HARD=
 TD_FK=(); TD_FM=(); TD_NOTES=()
 TOOLDEF_FAIL_KIND=; TOOLDEF_FAIL_MESSAGE=; TOOLDEF_FAIL_STATUS=
@@ -49,6 +50,13 @@ td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8
   case $1 in ''|-|*[!0-9-]*|?*-*) return 1 ;; esac
   td_d=${1#-}
   [ ${#td_d} -le 16 ] && [ $((10#$td_d)) -le 9007199254740991 ]
+}
+# a failure message built from outside text: at most 500 code points, then each C0, DEL and C1 character, each bidirectional override and mark
+# and each zero-width character becomes U+FFFD (rule 3.3.2, as rt.py has it). The same filter runs in the decoder.
+TD_CLEAN='def clean: .[0:500] | explode | map(if . < 32 or (. >= 127 and . <= 159) or (. >= 8234 and . <= 8238) or (. >= 8294 and . <= 8297) or (. >= 8203 and . <= 8207) or . == 1564 or . == 8288 or . == 65279 then 65533 else . end) | implode; '
+td_cause() {                 # head-rest default -> TD_R: the text after the kind in a transport head, else the default; cleaned
+  local_t=${1# }; [ -n "$local_t" ] || local_t=$2
+  TD_R=$(jq -nj --arg s "$local_t" "$TD_CLEAN"'$s | clean'; printf x); TD_R=${TD_R%x}
 }
 td_isbool() { case $1 in 0|1) return 0 ;; esac; return 1; }
 td_jstr() { TD_J=$(jq -nr --arg s "$1" '$s|tojson'); }
@@ -97,15 +105,31 @@ td_index() {                 # count index -> TD_I, with the Python meaning of a
 }
 
 # ---- settings, clock ---------------------------------------------------------------------------------
-td_setting() {               # name default-json -> TD_R as text; bool as 1 or 0
-  TD_R=$(printf '%s' "${TOOLDEF_SETTINGS:-{\}}" | jq -j --arg n "$1" --argjson d "$2" \
-    '(if has($n) then .[$n] else $d end) as $v | if ($v|type)=="boolean" then (if $v then "1" else "0" end) elif ($v|type)=="string" then $v else ($v|tojson) end') \
-    || { tooldef_fail protocol "TOOLDEF_SETTINGS is not a JSON object"; return 1; }
+td_setting() {               # name type default-json env-is-set env-value -> TD_R as text; bool as 1 or 0. The order is 14.3.14.
+  if [ -n "$4" ]; then
+    case $2 in
+      str) TD_R=$5 ;;
+      int) td_isint "$5" || { tooldef_fail protocol "setting $1: the environment value is not an int"; return 1; }
+           if [ "${5#-}" = "$5" ]; then TD_R=$((10#$5)); else TD_R=-$((10#${5#-})); fi ;;
+      bool) case $5 in true) TD_R=1 ;; false) TD_R=0 ;; *) tooldef_fail protocol "setting $1: the environment value is not true or false"; return 1 ;; esac ;;
+    esac
+    return 0
+  fi
+  TD_R=$(printf '%s' "${TOOLDEF_SETTINGS:-{\}}" | jq -j --arg n "$1" --arg t "$2" --argjson d "$3" '
+    try (if type != "object" then error("TOOLDEF_SETTINGS is not a JSON object") else . end
+      | (if has($n) then .[$n] else $d end) as $v
+      | "o" + (if $t == "str" then (if ($v|type) == "string" then $v else error("setting " + $n + ": expected str, got " + ($v|type)) end)
+        elif $t == "int" then (if ($v|type) == "number" and $v == ($v|floor) and $v >= -9007199254740991 and $v <= 9007199254740991 then ($v|floor|tostring)
+          else error("setting " + $n + ": expected an int within 2**53 - 1") end)
+        else (if ($v|type) == "boolean" then (if $v then "1" else "0" end) else error("setting " + $n + ": expected bool, got " + ($v|type)) end) end))
+    catch ("e" + (if type == "string" then . else tojson end))' 2>/dev/null; printf x)
+  TD_R=${TD_R%x}
+  case $TD_R in o*) TD_R=${TD_R#o} ;; e*) tooldef_fail protocol "${TD_R#e}"; return 1 ;; *) tooldef_fail protocol "TOOLDEF_SETTINGS is not JSON"; return 1 ;; esac
 }
 tooldef_clock() { date +%s; }
 tooldef_sleep() { sleep "$1"; }
 
-# ---- transport (3.6, 10.4). tooldef_http prints "S <status>" or "E timeout" or "E unreachable", then the body. -----------
+# ---- transport (3.6, 10.4). tooldef_http prints "S <status>" or "E timeout [text]" or "E unreachable [text]", then the body. -----------
 tooldef_http() {             # method base path query-json body-json timeout [stream-mode]
   local_cfg=; local_hdr=; local_url=
   td_base "$2" || return 0
@@ -128,7 +152,13 @@ tooldef_http() {             # method base path query-json body-json timeout [st
   if [ $local_rc -ne 0 ]; then echo "E unreachable"; return 0; fi
   echo "S ${local_out##*$'\n'}"; local_b=${local_out%$'\n'*}; printf '%s\n' "$local_b"
 }
+td_bodyrange() {             # body-json -> a number in a request, at any depth, beyond 2**53 - 1 (or not finite) fails with kind value before the request (R85.4, R98)
+  [ -n "$1" ] || return 0
+  printf '%s' "$1" | jq -e '[.. | numbers | select(. > 9007199254740991 or . < -9007199254740991)] | length == 0' >/dev/null 2>&1 \
+    || { td_hard value "a number in the request is not finite or is beyond 2**53 - 1"; return 1; }
+}
 td_request() {               # method base path query body timeout -> TD_STATUS, TD_BODY; a non-2xx status fails (3.1)
+  td_bodyrange "$5" || return 1
   TD_RESP=$(tooldef_http "$1" "$2" "$3" "$4" "$5" "$6")
   TD_HEAD=${TD_RESP%%$'\n'*}
   TD_BODY=${TD_RESP#*$'\n'}; [ "$TD_BODY" != "$TD_RESP" ] || TD_BODY=
@@ -136,9 +166,9 @@ td_request() {               # method base path query body timeout -> TD_STATUS,
 }
 td_status() {
   case $TD_HEAD in
-    "E timeout"*) tooldef_fail timeout "$1 $2"; return 1 ;;
+    "E timeout"*) td_cause "${TD_HEAD#E timeout}" "$1 $2"; tooldef_fail timeout "$TD_R"; return 1 ;;
     "S "[0-9][0-9][0-9]) TD_STATUS=${TD_HEAD#S } ;;
-    *) tooldef_fail unreachable "$1 $2"; return 1 ;;
+    *) td_cause "${TD_HEAD#E unreachable}" "$1 $2"; tooldef_fail unreachable "$TD_R"; return 1 ;;
   esac
   if [ "$TD_STATUS" -ge 200 ] && [ "$TD_STATUS" -lt 300 ]; then return 0; fi
   td_errmap "$TD_STATUS"                                   # generated: sets TD_KIND
@@ -147,9 +177,10 @@ td_status() {
   tooldef_fail "${TD_KIND:-http}" "$TD_TEXT" "$TD_STATUS"; return 1
 }
 td_errtext_key() {           # key: the string at that key of an object body
-  TD_TEXT=$(printf '%s' "$TD_BODY" | jq -j --arg k "$1" 'if type=="object" and (.[$k]|type)=="string" then .[$k] else empty end' 2>/dev/null) || TD_TEXT=
+  TD_TEXT=$(printf '%s' "$TD_BODY" | jq -j --arg k "$1" "$TD_CLEAN"'if type=="object" and (.[$k]|type)=="string" then (.[$k]|clean) else empty end' 2>/dev/null) || TD_TEXT=
 }
 td_stream_open() {           # method base path query body timeout mode; a status that is not 2xx fails before any item
+  td_bodyrange "$5" || return 1
   { exec 7<&-; } 2>/dev/null
   exec 7< <(tooldef_http "$1" "$2" "$3" "$4" "$5" "$6" "${7-}")
   IFS= read -r TD_HEAD <&7

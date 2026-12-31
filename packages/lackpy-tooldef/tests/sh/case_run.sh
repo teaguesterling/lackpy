@@ -13,7 +13,7 @@ tooldef_http() {             # replays the exchanges of the example: the k-th re
   if [ -z "$r_i" ]; then echo "S 404"; echo '{"error":"no route"}'; return 0; fi
   r_n=$(( $(cat "$C/cnt/$r_i" 2>/dev/null || echo 0) + 1 )); echo $r_n > "$C/cnt/$r_i"
   jq -r --argjson i "$r_i" --argjson n "$r_n" --arg mode "${7-}" '.[$i].replies as $rs | $rs[([$n, ($rs | length)] | min) - 1] as $r
-    | if $r.error then "E " + $r.error
+    | if $r.error then "E " + $r.error + (if $r.message then " " + $r.message else "" end)
       else "S \($r.status)", (if ($r.body | type) == "array" and $mode != "" then
         ($r.body[] | if $mode == "sse" then "data: " + (if type == "string" then . else tojson end) else tojson end) else ($r.body | tojson) end) end' "$C/routes.json"
 }
