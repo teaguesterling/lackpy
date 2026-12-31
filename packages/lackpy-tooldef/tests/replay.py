@@ -156,9 +156,11 @@ def replay(ex, m=None, direct=False):
 
 
 def same(a, b, rel=1e-9):
-    """Equal as JSON, except that two numbers that are not both whole compare with a relative tolerance (R85.7)."""
+    """Equal as JSON, except that a float compares with a relative tolerance (R85.7). Two ints in the safe range compare with ==."""
     if isinstance(a, bool) or isinstance(b, bool):
         return a is b
+    if isinstance(a, int) and isinstance(b, int) and abs(a) <= 2**53 - 1 and abs(b) <= 2**53 - 1:
+        return a == b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return a == b or abs(a - b) <= rel * max(abs(a), abs(b))
     if isinstance(a, dict) and isinstance(b, dict):
