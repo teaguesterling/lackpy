@@ -210,7 +210,7 @@ export function floordiv(a: number, b: number): number {      // rounds toward m
     const q = x / y;
     return exact(x % y !== 0n && (x < 0n) !== (y < 0n) ? q - 1n : q);
   }
-  return Math.floor(a / b);
+  return fin(Math.floor(a / b));
 }
 export function mod(a: number, b: number): number {           // the sign follows the divisor
   if (b === 0) throw new PyValueError("integer division or modulo by zero");
@@ -219,7 +219,7 @@ export function mod(a: number, b: number): number {           // the sign follow
     const r = BigInt(a) % y;
     return exact(r !== 0n && (r < 0n) !== (y < 0n) ? r + y : r);
   }
-  return a - b * Math.floor(a / b);
+  return fin(a - b * Math.floor(a / b));
 }
 export function sub(c: any, i: any): any {                    // c[i]
   if (Array.isArray(c) || typeof c === "string") {

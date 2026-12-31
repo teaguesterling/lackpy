@@ -205,7 +205,7 @@ export function floordiv(a, b) {
         const q = x / y;
         return exact(x % y !== 0n && (x < 0n) !== (y < 0n) ? q - 1n : q);
     }
-    return Math.floor(a / b);
+    return fin(Math.floor(a / b));
 }
 export function mod(a, b) {
     if (b === 0)
@@ -215,7 +215,7 @@ export function mod(a, b) {
         const r = BigInt(a) % y;
         return exact(r !== 0n && (r < 0n) !== (y < 0n) ? r + y : r);
     }
-    return a - b * Math.floor(a / b);
+    return fin(a - b * Math.floor(a / b));
 }
 export function sub(c, i) {
     if (Array.isArray(c) || typeof c === "string") {

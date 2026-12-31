@@ -622,6 +622,8 @@ class Checker:
             r = self.ex(e.right, narrow)
             if isinstance(e.op, ast.Div):
                 return FLOAT
+            if isinstance(e.op, (ast.FloorDiv, ast.Mod)) and FLOAT in (l, r):
+                self.add("float", "// and % take int operands only (7.2.10, R98): a float result differs between the targets", e)
             if l is not None and l.kind == "list":
                 return l
             return l if l is not None else r
