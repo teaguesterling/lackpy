@@ -48,6 +48,19 @@ def value_form(n):
     return False
 
 
+def literal_form(n):
+    """True when n is a literal: a constant, `-` or `+` on a number, or a list, tuple, set or dict of literals. A name is not one."""
+    if isinstance(n, ast.Constant):
+        return True
+    if isinstance(n, ast.UnaryOp):
+        return isinstance(n.op, (ast.USub, ast.UAdd)) and isinstance(n.operand, ast.Constant)
+    if isinstance(n, (ast.List, ast.Tuple, ast.Set)):
+        return all(literal_form(e) for e in n.elts)
+    if isinstance(n, ast.Dict):
+        return all(k is not None and literal_form(k) and literal_form(v) for k, v in zip(n.keys, n.values))
+    return False
+
+
 def _call_ok(n, names):
     return isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names and all(value_form(a) for a in n.args) \
         and all(k.arg is not None and value_form(k.value) for k in n.keywords)
@@ -111,11 +124,13 @@ def check_toplevel(tree):
             if not st.decorator_list or not all(decorator_form(d) for d in st.decorator_list):
                 bad(st, f"def {st.name}: needs decorators from tool, fn, scope, adapter, <service>.op, <service>.adapter, with value forms")
             a = st.args
+            for arg in a.kwonlyargs + [x for x in (a.vararg, a.kwarg) if x]:
+                bad(arg, f"def {st.name}: {arg.arg!r} is keyword-only, *args or **kwargs; a tool takes plain parameters (R97)")
             for arg in a.posonlyargs + a.args + a.kwonlyargs + [x for x in (a.vararg, a.kwarg) if x]:
                 if arg.annotation is not None and not value_form(arg.annotation):
                     bad(arg, f"def {st.name}: the annotation of {arg.arg!r} is not a type form")
             for d in a.defaults + [x for x in a.kw_defaults if x is not None]:
-                if not value_form(d):
+                if not literal_form(d):
                     bad(d, f"def {st.name}: a default is not a literal")
             if st.returns is not None and not value_form(st.returns):
                 bad(st.returns, f"def {st.name}: the return annotation is not a type form")
