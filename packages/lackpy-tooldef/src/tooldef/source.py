@@ -29,6 +29,7 @@ class Defs:
     problems: list = field(default_factory=list)   # (line, message) found while loading
     toplevel: list = field(default_factory=list)   # (module, line, message): a top-level form not on the closed list (R90)
     trees: dict = field(default_factory=dict)      # module name -> the parsed tree that the check saw; the direct run runs these
+    bound: dict = field(default_factory=dict)      # name -> (module, how): each top-level binding, a definition, an import or an assignment (R99)
 
     def of(self, kind):
         return [d for d in self.defs.values() if d.kind == kind]
@@ -52,20 +53,49 @@ def _deco(d):
     return name, opts
 
 
+TYPING_NAMES = {"Annotated", "Literal"}     # R99: the names of `typing` that the spec and the fitted tool files use
+
+
+def _tooldef_exports():
+    from . import lang
+    return set(lang.__all__)                # R99: the names that a tool file may take from tooldef
+
+
 def _add(defs, tree, modname, load_sibling):
     defs.trees[modname] = tree
     defs.toplevel += [(modname, line, msg) for line, msg in check_toplevel(tree)]
 
-    def put(name, d, node):
-        if name in defs.defs:
-            defs.problems.append((node.lineno, f"{name!r} is already defined in {defs.defs[name].module}.py; "
+    def claim(name, node, how, origin=None):
+        """R99: a definition, an import and an assignment each bind a top-level name; a second binding is refused. The same name
+        imported again from one module is one binding, and a name taken from a sibling is the sibling's own binding."""
+        old = defs.bound.get(name)
+        if old is None:
+            defs.bound[name] = (modname if origin is None else origin, how)
+            return True
+        if how == "import" and (old[1] == "import" and old[0] == origin or old[0] == origin):
+            return True
+        if old[1] == "def" and how == "def":
+            defs.problems.append((node.lineno, f"{name!r} is already defined in {old[0]}.py; "
                                   "a second top-level definition of one name is refused (R97)"))
         else:
+            defs.problems.append((node.lineno, f"{name!r} is already bound in {old[0]}.py ({old[1]}) and is bound again here ({how}); "
+                                  "a top-level name is bound once (R99)"))
+        return False
+
+    def put(name, d, node):
+        if claim(name, node, "def"):
             defs.defs[name] = d
 
     for st in tree.body:
         if isinstance(st, ast.ImportFrom):
             if st.module == "tooldef" or st.module == "typing":
+                ok = _tooldef_exports() if st.module == "tooldef" else TYPING_NAMES
+                for a in st.names:
+                    if a.name not in ok:
+                        defs.problems.append((st.lineno, f"from {st.module} import {a.name}: a tool file takes only the names that the "
+                                              f"spec names from {st.module} (R99)"))
+                    else:
+                        claim(a.asname or a.name, st, "import", origin=st.module)
                 continue
             if st.level or not st.module:
                 continue                                   # check_toplevel reports a relative import
@@ -75,9 +105,13 @@ def _add(defs, tree, modname, load_sibling):
             sib = load_sibling(st.module)
             if sib is None:
                 defs.problems.append((st.lineno, f"import of {st.module!r}: only tooldef and sibling tool files are allowed"))
-            elif st.module not in defs._seen:
-                defs._seen.add(st.module)
-                _add(defs, sib, st.module, load_sibling)
+            else:
+                if st.module not in defs._seen:
+                    defs._seen.add(st.module)
+                    _add(defs, sib, st.module, load_sibling)
+                for a in st.names:
+                    if a.name in defs.bound:                # the sibling's binding, taken whole: not a second binding
+                        defs.bound.setdefault(a.name, (st.module, "import"))
         elif isinstance(st, ast.Import):
             defs.problems.append((st.lineno, "import of a module: only 'from tooldef import' and sibling tool files are allowed"))
         elif isinstance(st, ast.ClassDef):
@@ -94,6 +128,9 @@ def _add(defs, tree, modname, load_sibling):
                 and getattr(st.value.func, "id", "") == "service":
             name = st.targets[0].id
             put(name, Def("service", name, st, {}, modname), st)
+        elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) and len(st.targets) == 1 \
+                and isinstance(st.targets[0], ast.Name) and getattr(st.value.func, "id", "") in ("secret", "bearer"):
+            claim(st.targets[0].id, st, "assign")
         elif isinstance(st, ast.Assign) and isinstance(st.value, ast.Call) \
                 and getattr(st.value.func, "id", "") == "store":
             name = st.targets[0].id
