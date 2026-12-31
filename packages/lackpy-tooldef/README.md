@@ -126,6 +126,12 @@ through the direct run.
   1e-9 (`tests/replay.py: same`). A JavaScript number cannot tell `3` from `3.0`, so a float with a whole value is taken as an
   int in the range of 2**53 - 1. The shell generator is not built; it must refuse a float.
 
+The direct run executes only a tree that the checker passed whole (R90). The checker holds a closed list of top-level forms
+(`tooldef/toplevel.py`): imports, `name = service|store|secret|setting|bearer(...)`, `class X(Record)`, and decorated defs, with
+literal and type forms only; it applies to the file and to each sibling. `load` runs the parsed trees the checker saw and reads no
+file twice. As a second barrier, the tree runs with no `open`, `eval`, `exec`, `compile`, `getattr` and an `__import__` that serves
+only tooldef, typing and the checked siblings.
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the

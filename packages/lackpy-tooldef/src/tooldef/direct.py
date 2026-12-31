@@ -11,7 +11,7 @@ generated module quotes it (R77, the one exception to "a construct means what Py
 `attempt(f, args)` (R75) and a scope's bare `yield` (R76) are plain Python.
 """
 from __future__ import annotations
-import ast, builtins, inspect, pathlib, types
+import ast, builtins, copy, inspect, pathlib, types
 
 from . import lang, rt
 from .check import check_report
@@ -51,41 +51,50 @@ class _Rewrite(ast.NodeTransformer):
         return node
 
 
-def _siblings(tree, folder):
-    return [st.module for st in tree.body if isinstance(st, ast.ImportFrom) and st.module not in ("tooldef", "typing")
-            and (folder / f"{st.module}.py").exists()]
+# What the second barrier takes out of the builtins of a tool file. The fix is the closed list of top-level forms (R90); this only
+# makes a miss cost more. `__import__` is replaced by one that serves tooldef, typing and the checked siblings, nothing else.
+REMOVED_BUILTINS = ("open", "eval", "exec", "compile", "input", "breakpoint", "exit", "quit", "help", "globals", "locals", "vars",
+                    "getattr", "setattr", "delattr")
 
 
-def _exec(path, name, loaded, order):
-    """Import one tool file as Python, its sibling files first. A sibling is served from `loaded`, never from sys.modules."""
+def _builtins(loaded):
+    def imp(mod, globals=None, locals=None, fromlist=(), level=0):
+        if level == 0 and mod in loaded:
+            return loaded[mod]
+        if level == 0 and mod in ("tooldef", "typing"):
+            return builtins.__import__(mod, globals, locals, fromlist, 0)
+        raise ImportError(f"import of {mod!r} is not allowed in a tool file")
+    return {**{k: v for k, v in vars(builtins).items() if k not in REMOVED_BUILTINS}, "__import__": imp}
+
+
+def _exec(name, trees, loaded, order):
+    """Run one checked tree, its sibling trees first. The trees are the ones the checker saw; no file is read here."""
     if name in loaded:
         return loaded[name]
-    tree = ast.parse(path.read_text())
-    for sib in _siblings(tree, path.parent):
-        _exec(path.parent / f"{sib}.py", sib, loaded, order)
-
-    def imp(mod, globals=None, locals=None, fromlist=(), level=0):
-        return loaded[mod] if level == 0 and mod in loaded else builtins.__import__(mod, globals, locals, fromlist, level)
-
+    tree = copy.deepcopy(trees[name])
+    for st in tree.body:
+        if isinstance(st, ast.ImportFrom) and st.module in trees and st.module not in ("tooldef", "typing"):
+            _exec(st.module, trees, loaded, order)
     m = types.ModuleType(f"_tooldef_direct_{name}")
-    m.__dict__.update(__builtins__={**vars(builtins), "__import__": imp, "sum": rt._sum}, _tooldef_q=rt.q, __tooldef__=loaded,
+    m.__dict__.update(__builtins__={**_builtins(loaded), "sum": rt._sum}, _tooldef_q=rt.q, __tooldef__=loaded,
                       _tooldef_add=rt._add, _tooldef_sub=rt._sub, _tooldef_mul=rt._mul, _tooldef_floordiv=rt._floordiv,
                       _tooldef_mod=rt._mod, _tooldef_div=rt._div)
     tree = ast.fix_missing_locations(_Rewrite().visit(tree))
-    exec(compile(tree, str(path), "exec", dont_inherit=True), m.__dict__)
+    exec(compile(tree, name, "exec", dont_inherit=True), m.__dict__)
     loaded[name] = m
     order.append(m)
     return m
 
 
 def load(path):
-    """Check the file, then import it. Returns the module of the tool file; its tools are attributes (`mod.load`)."""
+    """Check the file, then run the tree that the check saw. Returns the module of the tool file; its tools are attributes."""
     path = pathlib.Path(path).resolve()
-    report = check_report(load_file(path))
+    defs = load_file(path)                                  # the one read of the file and of each sibling
+    report = check_report(defs)
     if report.diagnostics:
         raise CheckFailed(path, report.diagnostics)
     loaded, order = {}, []
-    main = _exec(path, path.stem, loaded, order)
+    main = _exec(path.stem, defs.trees, loaded, order)
     for m in order:                                        # a service and a store know their module variable, as the IR does
         for k, v in vars(m).items():
             if isinstance(v, lang.Service):
