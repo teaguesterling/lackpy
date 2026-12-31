@@ -126,7 +126,7 @@ td_cause() {                 # head-rest default -> TD_R: the text after the kin
 }
 td_isbool() { case $1 in 0|1) return 0 ;; esac; return 1; }
 # Text of only these printable ASCII characters (no double quote, no backslash), each written out here because a range depends on the locale, is its own
-# JSON string with no jq. Any other text, and the empty-text edge, goes through jq. One jq process for each string was most of the time of a long list.
+# JSON string with no jq. The empty text is plain too (its string is ""). Any other text goes through jq. One jq process for each string was most of the time of a long list.
 TD_PLAIN=$'] !#$%&\'()*+,./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~-'
 td_jstr() {
   case $1 in
