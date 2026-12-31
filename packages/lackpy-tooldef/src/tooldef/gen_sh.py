@@ -353,24 +353,22 @@ class Gen:
             lv = self.leaves(elem, r.base)
             if not lv:
                 raise Refuse("a list with no value")
-            i, n = self.new("_i"), self.new("_n")
-            self.w(f"{v}=[; {n}=${{#{lv[0][0]}[@]}}; {i}=0".replace("=[;", "=;") )
-            sep = self.new("_s")
-            self.w(f"{sep}=; {i}=0")
+            i, n, items = self.new("_i"), self.new("_n"), self.new("_a")
+            self.w(f"{n}=${{#{lv[0][0]}[@]}}; {i}=0; {items}=()")        # the items go in an array and are joined once (a string built in a loop is quadratic)
             self.w(f"while [ ${i} -lt ${n} ]; do")
             old = self.ind; self.ind += "  "
             er = Ref(elem, r.base, i)
             if k == "dict":
                 self.w(f"td_jstr {self.sv(self.field(er, 'key'))} || {self.efail}; _jk=$TD_J")
                 e = self.enc(self.field(er, "value"), body)
-                self.w(f'{v}="${v}${sep}${{_jk}}:${e}"')
+                self.w(f'{items}[${i}]="${{_jk}}:${e}"')
             else:
                 e = self.enc(er, body)
-                self.w(f'{v}="${v}${sep}${e}"')
-            self.w(f"{sep}=,; {i}=$(({i}+1))")
+                self.w(f'{items}[${i}]=${e}')
+            self.w(f"{i}=$(({i}+1))")
             self.ind = old
             self.w("done")
-            self.w(f'{v}="{"[" if k == "list" else "{"}${v}{"]" if k == "list" else "}"}"')
+            self.w(f'td_join , "${{{items}[@]}}"; {v}="{"[" if k == "list" else "{"}${{TD_R}}{"]" if k == "list" else "}"}"')
         else:
             raise Refuse(f"cannot encode {ty}")
         return v
@@ -1118,9 +1116,8 @@ class Gen:
                 self.w(f"td_split {self.sv(recv)} {self.sv(args[0])} || return 1; {t.base}=(\"${{TD_L[@]}}\")")
                 return t
             if m == "join" and len(args) == 1 and args[0].ty == ("list", ("str",)):
-                t, i = self.tmp(("str",)), self.new("_i")
-                self.w(f"{t.base}=; {i}=0")
-                self.w(f'while [ ${i} -lt ${{#{args[0].base}[@]}} ]; do if [ ${i} -gt 0 ]; then {t.base}="${t.base}"{self.sv(recv)}; fi; {t.base}="${t.base}${{{args[0].base}[${i}]}}"; {i}=$(({i}+1)); done')
+                t = self.tmp(("str",))
+                self.w(f'td_join {self.sv(recv)} "${{{args[0].base}[@]}}"; {t.base}=$TD_R')
                 return t
         raise Refuse(f"the method {m}")
 

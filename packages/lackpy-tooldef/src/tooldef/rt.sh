@@ -79,6 +79,15 @@ td_close() {                 # free the newest reader; TD_FD goes back to the re
   TD_FDS=${TD_FDS% *}; TD_FD=${TD_FDS##* }
   return 0
 }
+td_join() {                  # sep items... -> TD_R. The items go in an array with the separator between them, and are joined once (a string built by
+  # `s="$s$x"` in a loop copies the whole string each time). IFS is restored on each path.
+  td_js=$1; shift; td_ja=(); td_jn=0
+  for td_ji in "$@"; do
+    if [ $td_jn -gt 0 ]; then td_ja[${#td_ja[@]}]=$td_js; fi
+    td_ja[${#td_ja[@]}]=$td_ji; td_jn=1
+  done
+  td_jo=${IFS-$' \t\n'}; IFS=; TD_R="${td_ja[*]}"; IFS=$td_jo
+}
 td_nous() { case $1 in *"$TD_US"*) tooldef_fail protocol "a string holds the field separator U+001F"; return 1 ;; esac; }       # 14.3.9
 td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8)
   case $1 in ''|-|*[!0-9-]*|?*-*) return 1 ;; esac
@@ -116,7 +125,15 @@ td_cause() {                 # head-rest default -> TD_R: the text after the kin
   td_clean "$local_c"
 }
 td_isbool() { case $1 in 0|1) return 0 ;; esac; return 1; }
-td_jstr() { td_jr "$1" '$s | tojson | (., "\u001f")' || { TD_J=; return 1; }; TD_J=$TD_R; }
+# Text of only these printable ASCII characters (no double quote, no backslash), each written out here because a range depends on the locale, is its own
+# JSON string with no jq. Any other text, and the empty-text edge, goes through jq. One jq process for each string was most of the time of a long list.
+TD_PLAIN=$'] !#$%&\'()*+,./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~-'
+td_jstr() {
+  case $1 in
+    *[!$TD_PLAIN]*) td_jr "$1" '$s | tojson | (., "\u001f")' || { TD_J=; return 1; }; TD_J=$TD_R ;;
+    *) TD_J="\"$1\"" ;;
+  esac
+}
 td_q() {                     # percent-encode as Python quote(safe=""): jq 1.6 leaves ! * ' ( ) bare, jq 1.7 and later encode them
   td_jr "$1" '$s | @uri|gsub("!";"%21")|gsub("\\*";"%2A")|gsub("\u0027";"%27")|gsub("\\(";"%28")|gsub("\\)";"%29") | (., "\u001f")' || { TD_Q=; return 1; }
   TD_Q=$TD_R
@@ -333,16 +350,17 @@ tooldef_store_append() {     # name per json
 
 # ---- output ---------------------------------------------------------------------------------------------
 td_flags_json() {            # -> TD_J: {"flags": [...], "notes": [...]}. One stream on stdin: the number of flags, each kind and message, then each note; each ends in U+001F.
-  local_i=0; local_s=${#TD_FK[@]}$TD_US
+  local_i=0; local_a=(${#TD_FK[@]})
   while [ $local_i -lt ${#TD_FK[@]} ]; do
     td_nous "${TD_FK[$local_i]}${TD_FM[$local_i]}" || return 1
-    local_s=$local_s${TD_FK[$local_i]}$TD_US${TD_FM[$local_i]}$TD_US; local_i=$((local_i+1))
+    local_a[${#local_a[@]}]=${TD_FK[$local_i]}; local_a[${#local_a[@]}]=${TD_FM[$local_i]}; local_i=$((local_i+1))
   done
   local_i=0
   while [ $local_i -lt ${#TD_NOTES[@]} ]; do
     td_nous "${TD_NOTES[$local_i]}" || return 1
-    local_s=$local_s${TD_NOTES[$local_i]}$TD_US; local_i=$((local_i+1))
+    local_a[${#local_a[@]}]=${TD_NOTES[$local_i]}; local_i=$((local_i+1))
   done
+  td_join "$TD_US" "${local_a[@]}"; local_s=$TD_R$TD_US          # each item ends in U+001F
   td_jr "$local_s" '$s | split("\u001f") as $p | ($p[0] | tonumber) as $n
     | {flags: [range(0; $n) | {kind: $p[1 + 2 * .], message: $p[2 + 2 * .]}], notes: $p[1 + 2 * $n : ($p | length) - 1]} | tojson | (., "\u001f")' || return 1
   TD_J=$TD_R
