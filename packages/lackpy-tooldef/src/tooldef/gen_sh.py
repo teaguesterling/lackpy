@@ -118,6 +118,7 @@ class Gen:
         self.o = []
         self.ind = "  "
         self.aux = []                                 # shell functions made while a body is written
+        self.efail = "return 1"                       # what the encoder writes after a helper that failed: the function returns; tooldef_main sets its own text
         self.decs = []                                # decode functions
         self.dec_ids = {}
         self.fn = None                                # the shell function being written
@@ -324,7 +325,7 @@ class Gen:
             self.w("fi")
             return v
         if k in ("str",):
-            self.w(f"td_jstr {self.sv(r)} || return 1; {v}=$TD_J")
+            self.w(f"td_jstr {self.sv(r)} || {self.efail}; {v}=$TD_J")
         elif k == "int":
             self.w(f"{v}={self.sv(r)}")
         elif k == "bool":
@@ -360,7 +361,7 @@ class Gen:
             old = self.ind; self.ind += "  "
             er = Ref(elem, r.base, i)
             if k == "dict":
-                self.w(f"td_jstr {self.sv(self.field(er, 'key'))} || return 1; _jk=$TD_J")
+                self.w(f"td_jstr {self.sv(self.field(er, 'key'))} || {self.efail}; _jk=$TD_J")
                 e = self.enc(self.field(er, "value"), body)
                 self.w(f'{v}="${v}${sep}${{_jk}}:${e}"')
             else:
@@ -1529,9 +1530,11 @@ def _generate(t):
         outp = ['  td_flags_json || { td_fail_json; printf \'%s\\n\' "$TD_J" >&2; return 2; }; printf \'%s\\n\' "$TD_J" >&2']
     else:
         g.fn = tsn
-        e = g.enc(Ref(rt, tsn + "____ret"), False) if rt != ("none",) else None
         # the encoder runs in tooldef_main, not in a function: a failed helper there ends the run with the fail JSON, status 2
-        enc_lines = "\n".join(g.o).replace(" || return 1", " || { td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }")
+        g.efail = "{ td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }"
+        e = g.enc(Ref(rt, tsn + "____ret"), False) if rt != ("none",) else None
+        g.efail = "return 1"
+        enc_lines = "\n".join(g.o)
         jv = "${" + e + "}" if e else "null"
         outp = [enc_lines, "  td_flags_json || { td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }; printf '%s\\n' \"{\\\"json\\\":" + jv + ",${TD_J#\\{}\""]
     exits = "\n".join(f"    {sq(k)}) TD_EX=$((TD_EX > {int(v)} ? TD_EX : {int(v)})) ;;" for k, v in g.exitmap.items())
