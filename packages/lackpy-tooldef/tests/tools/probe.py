@@ -11,3 +11,10 @@ def table_op() -> dict[str, int]:
 def table() -> dict[str, int]:
     """Counts by name."""
     return table_op()
+
+@tool
+def double(a: float | None = None) -> float:
+    """Twice a, or 0.0 when none."""
+    if a is None:
+        return 0.0
+    return a + a
