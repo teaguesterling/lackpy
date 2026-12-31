@@ -38,12 +38,14 @@ def test_the_python_set_is_the_list_of_the_spec():
     assert got == WANT
 
 
-def test_the_javascript_set_is_the_list_of_the_spec():
+def test_the_javascript_set_is_the_list_of_the_spec(tmp_path):
     node = shutil.which("node")
     if node is None:
         pytest.skip("no node")
+    copy = tmp_path / "rt.mjs"          # rt.js is an ES module; a copy named .mjs loads as one wherever the nearest package.json is
+    shutil.copy(RT_JS, copy)
     js = ('import {untrustedText} from %s; const out=[]; for (let c=0;c<0x110000;c++){ if (c!==0xfffd && untrustedText(String.fromCodePoint(c))==="\\ufffd") out.push(c); } '
-          'console.log(JSON.stringify(out));' % json.dumps(RT_JS.as_uri()))
+          'console.log(JSON.stringify(out));' % json.dumps(copy.as_uri()))
     # a lone surrogate cannot go through String.fromCodePoint on every engine the same way; it does on node, so it is in the loop above
     done = subprocess.run([node, "--input-type=module", "-e", js], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
