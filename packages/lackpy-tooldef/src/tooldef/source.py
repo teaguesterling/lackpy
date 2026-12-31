@@ -179,6 +179,8 @@ def parse_type(n):
     if n is None:
         return None, {}
     if isinstance(n, ast.Subscript) and getattr(n.value, "id", "") == "Annotated":
+        if not isinstance(n.slice, ast.Tuple):        # F1: Annotated[T] has no metadata; the checker says what is wrong
+            return Ty("name", ast.unparse(n)), {}
         ty, _ = parse_type(n.slice.elts[0])
         meta = {}
         for extra in n.slice.elts[1:]:
