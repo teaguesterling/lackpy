@@ -1,0 +1,81 @@
+{
+ "name": "settings-shell-environment-int-is-checked-like-any-decoded-value",
+ "file": "load",
+ "tool": "load",
+ "params": {
+  "model": "new"
+ },
+ "clock": "fake",
+ "replies": [
+  {
+   "method": "GET",
+   "path": "/models/",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "model_id": "new"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/running",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "running": []
+     }
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/models/new/unload_candidate",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "unload_required": true,
+      "npu_required": 1,
+      "npu_available": 0
+     }
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/models/new/start",
+   "replies": [
+    {
+     "status": 200,
+     "body": {}
+    }
+   ]
+  }
+ ],
+ "adapters": {
+  "is_role": {
+   "by_arg": {},
+   "default": false
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "protocol"
+  },
+  "log": []
+ },
+ "env": {
+  "LOAD_TIMEOUT": "9; touch pwned"
+ },
+ "targets": [
+  "shell"
+ ]
+}

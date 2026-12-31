@@ -25,6 +25,11 @@ def applies(ex, target):
     return ex.get("targets") is None or target in ex["targets"]
 
 
+def example_files_for(target):
+    """The examples that are for a target. A test of a target is made only for these: an example that is not for it is not collected, not skipped (R107)."""
+    return [f for f in example_files() if applies(json.loads(pathlib.Path(f).read_text()), target)]
+
+
 def load_example(path):
     return json.loads(pathlib.Path(path).read_text())
 

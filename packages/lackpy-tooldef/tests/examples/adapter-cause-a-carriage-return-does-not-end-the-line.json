@@ -1,0 +1,21 @@
+{
+ "name": "adapter-cause-a-carriage-return-does-not-end-the-line",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "raises": "a\rb"
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter is_role failed: a\ufffdb"
+  },
+  "log": []
+ }
+}

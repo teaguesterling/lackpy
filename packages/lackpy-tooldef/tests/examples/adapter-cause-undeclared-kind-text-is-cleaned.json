@@ -1,0 +1,24 @@
+{
+ "name": "adapter-cause-undeclared-kind-text-is-cleaned",
+ "file": "fits",
+ "tool": "fits",
+ "params": {
+  "model": "m"
+ },
+ "replies": [],
+ "adapters": {
+  "is_role": {
+   "fails": {
+    "kind": "zzz",
+    "message": "a\u001bb\u202ec\nsecond line"
+   }
+  }
+ },
+ "expect": {
+  "fail": {
+   "kind": "adapter",
+   "message": "adapter is_role failed with the undeclared kind 'zzz': a\ufffdb\ufffdc"
+  },
+  "log": []
+ }
+}

@@ -15,6 +15,7 @@ tools. The front end reads the file with `ast`, never imports or runs it, and ch
 | c. describe | `tooldef.describe` | a tool record: parameters, calls, effect, state, display hints |
 | d. generate | `tooldef.gen`, `tooldef.rt` | one runnable Python module for each tool, standard library only |
 | d. generate | `tooldef.gen_ts`, `src/tooldef/rt.ts` | one TypeScript module for each tool, and a hand-written runtime, no dependency |
+| d. generate | `tooldef.gen_sh`, `src/tooldef/rt.sh` | one shell file for each tool (bash 3.2 or later, zsh 5.9), with `jq` |
 
 `generate()` takes the IR that `build_tool_ir` made in the same process. It checks every name it writes, and refuses a body that binds a name the generated module uses or has an annotation without a value, but it does not check bodies otherwise, so an IR from an untrusted source is out of scope.
 
@@ -134,7 +135,7 @@ through the direct run.
   `dict[str, Json]`.
 - **Floats (R85.7).** `/` gives a float and `sqrt(x)` is a built-in. An example compares numbers with a relative tolerance of
   1e-9 (`tests/replay.py: same`); two whole numbers in the range compare exactly (R98). A JavaScript number cannot tell `3` from `3.0`, so a float with a whole value is taken as an
-  int in the range of 2**53 - 1. The shell generator is not built; it must refuse a float.
+  int in the range of 2**53 - 1. The shell generator refuses a float.
 
 The direct run executes only a tree that the checker passed whole (R90). The checker holds a closed list of top-level forms
 (`tooldef/toplevel.py`): imports, `name = service|store|secret|bearer(...)`, `class X(Record)` or `class X(Settings)` (R94), and decorated defs, with
@@ -206,6 +207,68 @@ Python truth. The two languages still differ here:
 The tests need `node` and a TypeScript compiler, for the tests only: put `tsc` on `PATH`, or set `TOOLDEF_TSC`. The `ts` form is
 type-checked, the examples replay on the `js` form, and a small consumer checks the `d.ts`. Without the tools the TypeScript
 tests skip with that reason.
+
+## The shell target
+
+`python -m tooldef.gen_sh [--adapters a,b] [--out DIR] FILE.py...` writes `DIR/<tool>.sh` for each tool it accepts and prints a
+coverage table: each tool, `generated` or `refused`, and the reason. `generate_sh(ir, adapters=None)` is the function. A generated
+file is self-contained (the runtime `rt.sh` is pasted into it), runs under bash 3.2 or later and zsh 5.9, and needs `jq`.
+
+```sh
+./fits.sh '{"model": "fast"}'                     # parameters: one JSON object (default {})
+TOOLDEF_SETTINGS='{"load.timeout": 60}' ./load.sh '{"model": "m"}'
+./fits.sh --check [--install]                     # names each requirement (jq, curl, the shell), the install command, installs only with --install
+```
+
+Output. A whole-answer tool prints one line on stdout, `{"json": <answer>, "flags": [...], "notes": [...]}`. A stream tool prints one JSON
+line for each item on stdout, and the flags and notes as one JSON line on stderr at the end. A failure prints `{"fail": {kind, message,
+status?}}` on stderr and exits 2; a flag with an `exit` code gives that exit code (the largest wins).
+
+How a value is held (spec 14.3): a record is one variable for each field (`fits__...`), a list of records is one array for each field with
+the same index, a dict is a list of key and value rows, and an optional value has a flag variable. No variable name comes from data: every name
+is a generator literal. Each value from a service, a store or the caller is decoded by one `jq` call written for its type, and checked against
+that type (an `int` is an optional `-` and digits, at most 2**53 - 1; a string or key that holds U+001F is kind `protocol`) before it reaches
+arithmetic, an index, a `printf` format or a name. Values enter `jq` through `--arg`. The file uses no `eval`, no namerefs and no associative
+arrays; `tests/test_shell_security.py` checks that.
+
+Failures (8.1.3): `tooldef_fail kind message [status]` sets `TOOLDEF_FAIL_KIND`, `TOOLDEF_FAIL_MESSAGE` and `TOOLDEF_FAIL_STATUS` and returns 1;
+each generated call checks the return code and passes the failure up. `attempt` is `if ! f ...; then` with a read of the three variables.
+`index` and `value` are not caught. A list inside a list element is checked by the decoder but not kept; a tool that reads one is refused.
+
+Adapters. A hand-written body is the function `adapter__<name>`, with the arguments as `$1...`. It returns its result in `TOOLDEF_RESULT`
+(`true` or `false` for a bool) or `TOOLDEF_RESULT_LIST` (a list of strings), and fails with `tooldef_fail`. The generated call guards it:
+a non-zero return with no kind, or a kind the adapter did not declare, becomes kind `adapter`. A scope adapter is the pair
+`adapter__<name>__enter` and `adapter__<name>__exit`; the generated `with` runs the exit part on every way out.
+
+Transport. `tooldef_http method base path query-json body-json timeout [stream-mode]` is one function; define it again to replace it. It prints
+`S <status>` (or `E timeout [text]`, `E unreachable [text]`; the text is the cause) and then the body. The default uses `curl`, takes the base from `TOOLDEF_CONFIG_<name>`, and
+reads a secret from `TOOLDEF_SECRET_<name>_FILE` (a path) or `TOOLDEF_SECRET_<name>`. The secret reaches `curl` through a `-K` config on a
+descriptor, never in argv. A stream is read whole by the default function, then printed line by line.
+
+Messages from outside text (3.3.2). The error text of a service reply, the cause text of a transport failure and a decode message that
+quotes a key are cut to 500 code points; then each C0, DEL and C1 character, each bidirectional override and mark, and each zero-width
+character becomes U+FFFD. It is one `jq` filter (`TD_CLEAN` in `rt.sh`), the same set as `untrusted_text` in `rt.py`.
+
+Settings (R94, 14.3.14). A settings class is a record that the entry fills before the tool runs. A class value given in the parameters
+(`{"cfg": {"model": "m"}}`) is used as it is; a field it leaves out takes its default. Otherwise each field is read in this order: the
+environment variable that the `env=` hint names (when it is set), the JSON object in `TOOLDEF_SETTINGS`, the default. A value from the
+environment or the object is checked against the field type (`str`, `int` or `bool`; an environment bool is `true` or `false`), and a
+wrong one is kind `protocol`.
+
+Dates and sums. `iso_date` uses the date functions of `jq`, never `date`; a test pins the day by replacing `tooldef_today`. `sum` checks
+each partial sum against 2**62 and the result against 2**53 - 1, so a 64-bit wrap cannot pass the final check.
+
+Stores. The file binding is `tooldef_store_get|set|append`, under `$TOOLDEF_STATE` or `${XDG_STATE_HOME:-~/.local/state}/tooldef`: `set` writes
+a temp file and renames it, `append` is one write, a list store is one JSON value on each line, folders are 0700 and files 0600. A store
+kept `per=` a service reads the key part from `TOOLDEF_PER_<service>`.
+
+Refused (and listed in the coverage table): a tool that uses a `float` anywhere in its closure (14.3.10), a tool whose `targets` lacks
+`shell`, a tool that calls an adapter with no shell body (pass `adapters=`), a header-only tool, `bytes` (a shell string cannot hold NUL), a
+list nested in a list element that the tool reads.
+
+The example replay has a fourth column, `tests/test_examples_sh.py`: each example of each accepted tool becomes a case folder, a shell runs it
+with a replay transport, and the result is compared with the recorded one. `TOOLDEF_SHELLS="label=command;..."` names the shells (default the host
+`bash`; a command may be `podman run ... bash`); the run prints each shell's version. Needs `jq`. `shellcheck` runs on a generated file when present.
 
 ## Tests
 

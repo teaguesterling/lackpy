@@ -1,0 +1,17 @@
+{
+ "name": "dates-days-ago-crosses-a-year",
+ "file": "dates",
+ "tool": "stamp",
+ "params": {
+  "days": 10
+ },
+ "today": "2026-01-03",
+ "replies": [],
+ "adapters": {},
+ "expect": {
+  "json": "2025-12-24",
+  "flags": [],
+  "notes": [],
+  "log": []
+ }
+}

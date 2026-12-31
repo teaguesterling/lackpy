@@ -8,7 +8,7 @@ import json, os, pathlib, shutil, subprocess
 
 import pytest
 from conftest import FIT
-from replay import EXAMPLES, applies, check, example_files, load_example
+from replay import EXAMPLES, applies, check, example_files, example_files_for, load_example
 from tooldef.gen_ts import RT_DTS, RT_JS, RT_TS, generate_ts_files
 from tooldef.ir import build_tool_ir
 from tooldef.source import load_file
@@ -88,11 +88,9 @@ def test_the_replay_ran(built):
     assert len(built["out"]) == len([f for f in FILES if applies(load_example(f), "typescript")])
 
 
-@pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", example_files_for("typescript"), ids=lambda p: p.stem)
 def test_typescript_replays_the_example(built, path):
     ex = load_example(path)
-    if not applies(ex, "typescript"):
-        pytest.skip("the example is not for the typescript target")
     assert ex["name"] in built["out"], built["ran"].stderr[-2000:]
     assert check(ex, built["out"][ex["name"]]) == []
 
