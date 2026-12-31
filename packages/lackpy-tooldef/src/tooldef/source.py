@@ -167,6 +167,15 @@ def parse_type(n):
     return Ty("name", ast.unparse(n)), {}
 
 
+def int_arg_form(text):
+    """The declared type of a tool parameter as text -> "int" or "list[int]" (an `| None` is allowed), else None. R98 F4: those
+    arguments are checked against the safe range at the call."""
+    t = (text or "").replace(" ", "")
+    for tail in ("|None",):
+        t = t[:-len(tail)] if t.endswith(tail) else t
+    return t if t in ("int", "list[int]") else None
+
+
 def params_of(fn):
     """FunctionDef -> list of (name, Ty, default node or None, meta)."""
     a = fn.args

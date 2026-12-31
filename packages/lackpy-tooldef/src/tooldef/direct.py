@@ -113,6 +113,13 @@ def modules(mod):
     return mod.__tooldef__.modules
 
 
+def _int_form(tp):
+    """A parameter annotation (an object, or text) -> "int" or "list[int]" for the argument range check (R98 F4), else None."""
+    from .source import int_arg_form
+    text = tp if isinstance(tp, str) else getattr(tp, "__name__", None) if isinstance(tp, type) else str(tp).replace("NoneType", "None")
+    return int_arg_form(text)
+
+
 def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=None, **params):
     meta = getattr(tool, "tooldef", None)
     if not meta or meta["kind"] != "tool":
@@ -144,6 +151,7 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
     token = lang._CTX.set(ctx)
     try:
         try:
+            rt.check_args(kw, [(n, form) for n, form in ((n, _int_form(f.__annotations__.get(n))) for n in kw) if form])
             out = tool(**kw)
             if isinstance(out, types.GeneratorType):
                 out = list(out)

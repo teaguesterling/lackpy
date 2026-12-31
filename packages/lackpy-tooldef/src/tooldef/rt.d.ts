@@ -78,6 +78,8 @@ export declare function len(x: any): number;
 export declare function div(a: number, b: number): number;
 export declare function sqrt(x: number): number;
 export declare function add(a: any, b: any): any;
+/** R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1. `spec` is [index, form]. */
+export declare function checkArgs(kw: any[], spec: [number, string][]): void;
 export declare const iadd: (a: number, b: number) => number;
 export declare const iminus: (a: number, b: number) => number;
 export declare const imul: (a: number, b: number) => number;

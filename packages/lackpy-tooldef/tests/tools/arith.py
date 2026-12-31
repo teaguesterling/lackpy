@@ -54,3 +54,8 @@ def fplus(a: float, b: float) -> float:
 def fmul(a: float, b: float) -> float:
     """a * b on floats."""
     return a * b
+
+@tool
+def ignores(a: int, xs: list[int]) -> int:
+    """Uses none of its arguments; a call still checks each int against the safe range."""
+    return 1

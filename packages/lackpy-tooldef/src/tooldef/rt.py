@@ -262,6 +262,16 @@ def _chk(r):
     return r
 
 
+def check_args(kw, spec):
+    """R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1 (R88).
+    `spec` is [(name, "int" | "list[int]")]. Outside the range raises RangeFail, which run() turns into kind value."""
+    for name, form in spec:
+        v = kw.get(name)
+        for x in (v if form == "list[int]" and isinstance(v, list) else [v] if form == "int" else ()):
+            if type(x) is int and abs(x) > 2 ** 53 - 1:
+                raise RangeFail(f"argument {name!r}: {x} is beyond 2**53 - 1")
+
+
 def _add(a, b):
     return _chk(a + b)
 

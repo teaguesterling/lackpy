@@ -189,6 +189,16 @@ function whole(a) {
         throw new PyValueError(`${a} is not an int in the range 2**53 - 1`);
     return BigInt(a);
 }
+/** R98 F4: each int argument of a tool, and each item of a list[int] argument, is a magnitude of at most 2**53 - 1. `spec` is [index, form]. */
+export function checkArgs(kw, spec) {
+    for (const [i, form] of spec) {
+        const v = kw[i];
+        for (const x of form === "list[int]" && Array.isArray(v) ? v : form === "int" ? [v] : []) {
+            if (typeof x === "number" && Number.isInteger(x) && Math.abs(x) > 2 ** 53 - 1)
+                throw new PyValueError(`argument ${i + 1}: ${x} is beyond 2**53 - 1`);
+        }
+    }
+}
 export const iadd = (a, b) => exact(whole(a) + whole(b));
 export const iminus = (a, b) => exact(whole(a) - whole(b));
 export const imul = (a, b) => exact(whole(a) * whole(b));

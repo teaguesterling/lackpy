@@ -11,7 +11,7 @@ Every function the module defines is async, and every call to one is awaited, so
 import ast, json, keyword, pathlib, re
 
 from .ir import dict_to_node
-from .source import literal_value, unsafe_op_expr, safe_type, TOOLDEF_NAMES
+from .source import int_arg_form, literal_value, unsafe_op_expr, safe_type, TOOLDEF_NAMES
 
 RT_TS = pathlib.Path(__file__).with_name("rt.ts")
 RT_JS = RT_TS.with_suffix(".js")          # rt.ts compiled once: the runtime of the no-build form
@@ -719,7 +719,9 @@ def _generate(t):
         lines += [em.block(body, "  "), "  return _out;" if stream else "  return null;", "}"]
         parts.append("\n".join(lines))
     spec = [[p["name"], p["required"], p["default"], p.get("setting")] for p in t["params"]]
+    int_args = [[i, int_arg_form(p.get("type"))] for i, p in enumerate(t["params"]) if int_arg_form(p.get("type"))]
     parts.append(f'''const _PARAMS⟦: [string, boolean, unknown, string | null][]⟧ = {_js(spec)};
+const _INT_ARGS⟦: [number, string][]⟧ = {_js(int_args)};
 export const TOOL = {_js(name)};
 
 ⟦export interface RunOpts extends rt.RunOptions {{
@@ -741,6 +743,7 @@ export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, op
   if (Object.keys(given).length) throw new TypeError(`unknown arguments ${{Object.keys(given).sort().join(", ")}}`);
   let out⟦: any⟧;
   try {{
+    rt.checkArgs(kw, _INT_ARGS);
     out = await (({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw);
   }} catch (e) {{
     if (e instanceof rt.PyIndexError) throw new rt.ToolFail("index", e.message);
