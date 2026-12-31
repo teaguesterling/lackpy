@@ -110,20 +110,28 @@ through the direct run.
 - **Value failures (R79, R80, R85.7).** `//` and `%` by zero, `/` by zero, `sqrt` of a negative number, a float result that
   is not finite, and an int result of `+ - * // %` or `sum` with a magnitude above 2**53 - 1 fail with kind `value`, in every
   target. `attempt` does not catch them, as it does not catch `index`. TypeScript computes whole numbers in the range with
-  `BigInt`, so the result is exact as in Python.
+  `BigInt`, so the result is exact as in Python. The checker refuses `//` and `%` with a `float` operand (R98).
+- **Int and float forms (R98).** The TypeScript target picks the int form or the float form of `+ - *` and `sum` from the
+  declared types of the operands, never from the value. A whole-valued float of 2**52 stays a float. An operand of unknown
+  type keeps the form chosen by value. Each target checks each `int` argument of a tool, and each item of a `list[int]`
+  argument, against 2**53 - 1 at the call; outside the range fails with kind `value`.
 - **The checker (R81).** It refuses a union other than `T | None`, a list or comprehension as the element of a comprehension,
-  and a `stream=` value other than `"sse"` and `"ndjson"`. A float is refused in an f-string and as an index.
+  and a `stream=` value other than `"sse"` and `"ndjson"`. A float is refused in an f-string and as an index. A string in a
+  type annotation is refused, except as a constant inside `Literal[...]`; the run time reads annotations without `eval`.
 - **Service errors (R85.1).** `service(..., error_text="error")`: an error reply whose body is a JSON object with a string at
-  that key has that string as the failure message.
-- **`fail(kind, message, status=)` (R85.2).** Passes a status on; without it a failure has no status (R74).
+  that key has that string as the failure message, cut to 500 code points, with each control character and each bidirectional
+  override replaced by U+FFFD (R98). `error_text` is a string literal; the checker refuses any other form.
+- **`fail(kind, message, status=)` (R85.2).** Passes a status on; without it a failure has no status (R74). `status` is an
+  `int` or `None` (R98).
 - **`stream="ndjson"` (R85.3).** Each line of the body is one JSON object; the stream ends with the body. `done=` is for
   `"sse"` only. `tests/tools/chat_stream.py` is an example.
 - **A `None` field is not sent (R85.4).** In a request body a record field whose value is `None` is left out; a dict keeps its
-  `None` values, and so does a `Json` value (R85.5, which goes into the body unchanged).
+  `None` values, and so does a `Json` value (R85.5, which goes into the body unchanged). A number in a request that is not
+  finite, or a whole number beyond 2**53 - 1, at any depth, fails with kind `value` before the request is sent (R98).
 - **`json_int(v)` (R85.6).** The whole number in the range of R72 inside a `Json` value, or `None`. `entries()` works over
   `dict[str, Json]`.
 - **Floats (R85.7).** `/` gives a float and `sqrt(x)` is a built-in. An example compares numbers with a relative tolerance of
-  1e-9 (`tests/replay.py: same`). A JavaScript number cannot tell `3` from `3.0`, so a float with a whole value is taken as an
+  1e-9 (`tests/replay.py: same`); two whole numbers in the range compare exactly (R98). A JavaScript number cannot tell `3` from `3.0`, so a float with a whole value is taken as an
   int in the range of 2**53 - 1. The shell generator is not built; it must refuse a float.
 
 The direct run executes only a tree that the checker passed whole (R90). The checker holds a closed list of top-level forms
