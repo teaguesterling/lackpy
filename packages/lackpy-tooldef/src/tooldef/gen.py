@@ -69,8 +69,6 @@ class Lower(ast.NodeTransformer):
                 return ast.Expr(_call(_ctx_attr("flag"), v.args))
             if n == "note":
                 return ast.Expr(_call(_ctx_attr("note"), v.args))
-            if n == "emit":
-                return ast.Expr(ast.Yield(value=v.args[0]))
         return node
 
     def visit_AnnAssign(self, node):

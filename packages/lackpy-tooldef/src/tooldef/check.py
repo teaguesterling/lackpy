@@ -354,12 +354,23 @@ class Checker:
         self.env = env
         self.block(body_of(fn), {})
 
+    def is_stream_tool(self, d):
+        return d.kind == "tool" and (parse_type(d.node.returns)[0] or Ty("none")).kind == "stream"
+
     def check_yield(self, d):
-        """R76: a scope has exactly one `yield`, a bare statement of its body. Nowhere else is a yield allowed."""
-        stmts = [st for st in body_of(d.node) if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None]
+        """R76: a scope has exactly one `yield`, a bare statement of its body. R91: `yield value` as a statement of a tool whose
+        result is Stream[T] sends one item. Nowhere else is a yield allowed."""
+        body = body_of(d.node)
+        stmts = [st for st in body if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None]
         self.ok_yield = {id(st.value) for st in stmts} if d.kind == "scope" else set()
         if d.kind == "scope" and len(stmts) != 1:
             self.add("yield", f"a scope has exactly one bare yield statement, where the body of the with runs; {d.name} has {len(stmts)}", d.node)
+        if self.is_stream_tool(d):
+            sends = [n.value for st in body for n in ast.walk(st)
+                     if isinstance(n, ast.Expr) and isinstance(n.value, ast.Yield) and n.value.value is not None]
+            self.ok_yield = {id(y) for y in sends}
+            if not sends:
+                self.add("yield", f"{d.name} has a Stream result and no `yield value` statement; a stream tool sends each item with yield (R91)", d.node)
 
     def check_free_names(self, d):
         """A name loaded in a body is a parameter, a local, a definition of the closure or a tooldef name. The generated
@@ -392,6 +403,12 @@ class Checker:
         fn.decorator_list = []
         fn.body = [ast.Pass() if isinstance(st, ast.Expr) and isinstance(st.value, ast.Yield) and st.value.value is None
                    and d.kind == "scope" else st for st in fn.body]        # lackpy-lang forbids Yield; check_yield rules on it
+        if self.is_stream_tool(d):
+            class Sends(ast.NodeTransformer):                              # `yield v` is checked as the expression v, which lackpy-lang knows
+                def visit_Expr(self, n):
+                    self.generic_visit(n)
+                    return ast.copy_location(ast.Expr(n.value.value), n) if isinstance(n.value, ast.Yield) and n.value.value is not None else n
+            fn = ast.fix_missing_locations(Sends().visit(fn))
         fn.returns = None
         for a in fn.args.args:
             a.annotation = None
@@ -445,7 +462,7 @@ class Checker:
                 self.add("refused", "star arguments are refused", n)
         elif isinstance(n, (ast.Yield, ast.YieldFrom)):
             if id(n) not in self.ok_yield:
-                self.add("yield", "yield is allowed only as a bare statement of the body of a @scope (R76)", n)
+                self.add("yield", "yield is allowed only as `yield value` in the body of a tool whose result is Stream[T] (R91), and as one bare yield statement in a @scope (R76); yield from is refused", n)
         elif isinstance(n, ast.AugAssign):
             self.add("not-allowed", "augmented assignment is not in the allowed statements", n)
         elif isinstance(n, ast.stmt) and not isinstance(n, ALLOWED_STMT) and type(n) not in REFUSED_NODES:

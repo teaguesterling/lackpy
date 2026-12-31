@@ -1,4 +1,4 @@
-from tooldef import tool, fn, Record, emit, fail, flag, note, Stream, Literal, coalesce
+from tooldef import tool, fn, Record, fail, flag, note, Stream, Literal, coalesce
 from dev import chat_once, chat_stream, chat_model, resolve_model, ChatRequest, Message, ThinkKw, Delta
 
 class Answer(Record):
@@ -41,7 +41,7 @@ def ask_stream(prompt: str, model: str | None = None, think: bool = False, max_t
             c = chunk.choices[0]
             text = coalesce(coalesce(c.delta, Delta()).content, "")
             if len(text) > 0:
-                emit(text)
+                yield text
             if coalesce(c.finish_reason, "") == "length" and cutoff == "warn":
                 note(f"the answer was cut at {body.max_tokens} tokens")
             if coalesce(c.finish_reason, "") == "length" and cutoff == "error":

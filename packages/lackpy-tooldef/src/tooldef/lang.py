@@ -176,10 +176,6 @@ def note(text):
     current().note(text)
 
 
-def emit(item):
-    current().emitted.append(item)
-
-
 def every(interval, timeout):
     return current().every(interval, timeout)
 
@@ -222,6 +218,6 @@ enumerate, len, str, int, any, all, min, max = (builtins.enumerate, builtins.len
 sum = rt._sum                       # the built-in, and the result stays in the safe range (R80)
 
 __all__ = ["enumerate", "sum", "len", "str", "int", "any", "all", "min", "max", "Entry", "H", "Json", "Literal", "P", "Path", "Record", "Res", "Result", "Secret", "Stream", "Tick", "adapter",
-           "attempt", "bearer", "coalesce", "delete", "emit", "entries", "every", "fail", "flag", "fn", "get", "ints",
+           "attempt", "bearer", "coalesce", "delete", "entries", "every", "fail", "flag", "fn", "get", "ints",
            "iso_date", "json_int", "note", "pad", "part", "post", "put", "scope", "secret", "service", "setting", "sort_by", "sqrt", "store",
            "tool", "unique"]

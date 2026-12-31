@@ -128,7 +128,6 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
     ctx = Ctx(svc, adapters, settings, service.errors if service else {}, service.timeout if service else 10, stores=stores,
               error_text=service.error_text if service else None,
               **{k: v for k, v in (("clock", clock), ("sleep", sleep)) if v})
-    ctx.emitted = []
     kw = {}
     for p in inspect.signature(f).parameters.values():
         if p.name in params:
@@ -147,8 +146,6 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
             out = tool(**kw)
             if isinstance(out, types.GeneratorType):
                 out = list(out)
-            elif out is None and isinstance(f.__annotations__.get("return"), tuple) and f.__annotations__["return"][0] == "Stream":
-                out = ctx.emitted
         except IndexError as e:
             raise ToolFail("index", str(e))
         except (ZeroDivisionError, rt.RangeFail) as e:     # R79, R80: a value that an operation cannot take

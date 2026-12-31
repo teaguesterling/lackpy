@@ -6,7 +6,7 @@ from .toplevel import check_toplevel
 
 BUILTINS_PURE = {"len", "str", "int", "any", "all", "min", "max", "sum", "unique", "sort_by", "ints", "pad",
                  "iso_date", "enumerate", "entries", "coalesce", "json_int", "sqrt"}
-STMT_FUNCS = {"fail", "flag", "note", "emit"}          # statement-level forms
+STMT_FUNCS = {"fail", "flag", "note"}          # statement-level forms
 SPECIAL = {"attempt", "every", "setting", "part", "get", "post", "put", "delete", "secret", "bearer", "service", "store"}
 TOOLDEF_NAMES = BUILTINS_PURE | STMT_FUNCS | SPECIAL
 # keys of Annotated[T, P(...)] on a parameter. "name" is checked as an identifier; setting, default, required are not hints.

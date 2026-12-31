@@ -415,7 +415,7 @@ class Emit:
 
     def st_Return(self, s, ind):
         if self.streaming:
-            return f"{ind}return _out;"
+            return f"{ind}return;"            # a stream tool's body is a generator: `return` ends it (R91)
         return f"{ind}return {self.ex(s.value) if s.value is not None else 'null'};"
 
     def st_Break(self, s, ind):
@@ -436,8 +436,8 @@ class Emit:
                 return f"{ind}throw new rt.ToolFail({', '.join(a)});"
             if n in ("flag", "note"):
                 return f"{ind}ctx.{n}({', '.join(self.ex(a) for a in v.args)});"
-            if n == "emit":
-                return f"{ind}_out.push({self.ex(v.args[0])});"
+        if isinstance(v, ast.Yield):                    # R91: `yield value` of a stream tool
+            return f"{ind}yield {self.ex(v.value)};"
         if isinstance(v, ast.Constant):
             return ind + ";"
         return f"{ind}{self.ex(v)};"
@@ -612,13 +612,22 @@ def _generate(t):
                      "  throw new rt.ToolFail(\"native\", \"header-only tool: the body is hand-written per target\");\n}")
     else:
         body = _stmts(t["body"])
-        stream = any(isinstance(x, ast.Call) and getattr(x.func, "id", "") == "emit" for s in body for x in ast.walk(s))
+        stream = bool(t["stream"])
         em.streaming = stream
         head = ", ".join(["ctx⟦: rt.Ctx⟧"] + [f"{p['name']}⟦: any⟧" for p in t["params"]])
         hoist = _hoist(em, body, {p["name"] for p in t["params"]})
-        lines = [f"async function {name}({head})⟦: Promise<any>⟧ {{"] + (["  const _out⟦: any[]⟧ = [];"] if stream else []) + hoist
-        lines += [em.block(body, "  "), "  return _out;" if stream else "  return null;", "}"]
+        if stream:                                      # R91: an async generator; the body runs as `run` reads the stream (spec 10.3)
+            lines = [f"async function* {name}({head})⟦: AsyncGenerator<any, void, undefined>⟧ {{"] + hoist
+            lines += [em.block(body, "  "), "}"]
+        else:
+            lines = [f"async function {name}({head})⟦: Promise<any>⟧ {{"] + hoist
+            lines += [em.block(body, "  "), "  return null;", "}"]
         parts.append("\n".join(lines))
+    if t["stream"] and not t["native"]:                 # the stream is read here, so a failure in the body arrives here
+        call_tool = (f"(async () => {{ const _items⟦: any[]⟧ = []; for await (const _x of (({name})⟦ as (...a: any[]) => AsyncGenerator<any>⟧)"
+                     f"(ctx, ...kw)) _items.push(_x); return _items; }})()")
+    else:
+        call_tool = f"(({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw)"
     spec = [[p["name"], p["required"], p["default"], p.get("setting")] for p in t["params"]]
     parts.append(f'''const _PARAMS⟦: [string, boolean, unknown, string | null][]⟧ = {_js(spec)};
 export const TOOL = {_js(name)};
@@ -642,7 +651,7 @@ export async function run(svc⟦: rt.Svc⟧, adapters⟦: Adapters | null⟧, op
   if (Object.keys(given).length) throw new TypeError(`unknown arguments ${{Object.keys(given).sort().join(", ")}}`);
   let out⟦: any⟧;
   try {{
-    out = await (({name})⟦ as (...a: any[]) => Promise<any>⟧)(ctx, ...kw);
+    out = await {call_tool};
   }} catch (e) {{
     if (e instanceof rt.PyIndexError) throw new rt.ToolFail("index", e.message);
     if (e instanceof rt.PyValueError) throw new rt.ToolFail("value", e.message);

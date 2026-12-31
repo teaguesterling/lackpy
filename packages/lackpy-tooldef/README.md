@@ -132,6 +132,14 @@ literal and type forms only; it applies to the file and to each sibling. `load` 
 file twice. As a second barrier, the tree runs with no `open`, `eval`, `exec`, `compile`, `getattr` and an `__import__` that serves
 only tooldef, typing and the checked siblings.
 
+## Rulings of spec v1.1 (R91 to R96)
+
+- **Streams (R91).** A tool whose result is `Stream[T]` sends each item with `yield value`; `emit` is no longer a name. The body is
+  a plain generator in all three runs (an async generator in TypeScript), so a failure in it arrives when the stream is read, not
+  when the tool is called. `yield value` is allowed only as a statement in the body of such a tool. It is refused in a helper, in a
+  scope and in a tool with another result; `yield from`, a bare `yield` in a tool, and a stream tool with no `yield value` are
+  refused. `return` in a stream tool only ends it.
+
 ## The TypeScript target
 
 `generate_ts_files(ir)` writes the forms of one tool, with no compiler call (R71): `ts`, the checked module; `js`, the
