@@ -1,0 +1,68 @@
+{
+ "name": "chat-options-a-number-at-2-pow-53-minus-1-goes-into-the-body",
+ "file": "chat",
+ "tool": "chat",
+ "params": {
+  "prompt": "hi",
+  "options": {
+   "seed": 9007199254740991
+  }
+ },
+ "adapters": {},
+ "expect": {
+  "json": {
+   "model": "llama3.2",
+   "reply": "ok",
+   "prompt_tokens": 1,
+   "reply_tokens": 1
+  },
+  "log": [
+   {
+    "method": "POST",
+    "path": "/chat",
+    "json": {
+     "model": "llama3.2",
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": false,
+     "options": {
+      "seed": 9007199254740991
+     }
+    }
+   }
+  ],
+  "store_after": {
+   "recent-prompts": [
+    "hi"
+   ]
+  }
+ },
+ "settings": {},
+ "store_before": {},
+ "replies": [
+  {
+   "method": "POST",
+   "path": "/chat",
+   "replies": [
+    {
+     "status": 200,
+     "body": {
+      "model": "llama3.2",
+      "message": {
+       "role": "assistant",
+       "content": "ok"
+      },
+      "done": true,
+      "done_reason": "stop",
+      "prompt_eval_count": 1,
+      "eval_count": 1
+     }
+    }
+   ]
+  }
+ ]
+}

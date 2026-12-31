@@ -147,6 +147,10 @@ def to_body(v):
         return [to_body(x) for x in v]
     if isinstance(v, dict):
         return {k: to_body(x) for k, x in v.items()}
+    if type(v) is float and not math.isfinite(v):                     # R98 F8: a number that JSON cannot carry
+        raise RangeFail(f"the request holds {v}, which is not finite")
+    if type(v) in (int, float) and v == int(v) and abs(v) > 2 ** 53 - 1:
+        raise RangeFail(f"the request holds {v}, a whole number beyond 2**53 - 1")
     return v
 
 

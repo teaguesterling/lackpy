@@ -405,6 +405,10 @@ const records = new WeakSet<object>();      // what mkRec made: a record is a pl
 /** The request body: as toJson, but a record field whose value is null is not sent (R85.4). A dict keeps its null values. */
 export function toBody(v: any): any {
   if (Array.isArray(v)) return v.map(toBody);
+  if (typeof v === "number") {                                           // R98 F8: a number that JSON cannot carry
+    if (!Number.isFinite(v)) throw new PyValueError(`the request holds ${v}, which is not finite`);
+    if (Number.isInteger(v) && Math.abs(v) > 2 ** 53 - 1) throw new PyValueError(`the request holds ${v}, a whole number beyond 2**53 - 1`);
+  }
   if (v instanceof Uint8Array || v === null || typeof v !== "object") return v === undefined ? null : v;
   const isRec = records.has(v);
   return Object.fromEntries(Object.entries(v).filter(([, x]) => !(isRec && (x === null || x === undefined))).map(([k, x]) => [k, toBody(x)]));

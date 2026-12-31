@@ -393,6 +393,12 @@ const records = new WeakSet(); // what mkRec made: a record is a plain object, a
 export function toBody(v) {
     if (Array.isArray(v))
         return v.map(toBody);
+    if (typeof v === "number") { // R98 F8: a number that JSON cannot carry
+        if (!Number.isFinite(v))
+            throw new PyValueError(`the request holds ${v}, which is not finite`);
+        if (Number.isInteger(v) && Math.abs(v) > 2 ** 53 - 1)
+            throw new PyValueError(`the request holds ${v}, a whole number beyond 2**53 - 1`);
+    }
     if (v instanceof Uint8Array || v === null || typeof v !== "object")
         return v === undefined ? null : v;
     const isRec = records.has(v);
