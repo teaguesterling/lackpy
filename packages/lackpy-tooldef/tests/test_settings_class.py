@@ -153,4 +153,4 @@ def test_annotated_without_s_in_a_settings_field_is_a_checker_problem_not_a_cras
     """F1: `Annotated[str]` has no S(...). The checker reports it; the loader does not raise AttributeError."""
     src = HEAD + "class Bad(Settings):\n    voice: Annotated[str] = \"F1\"\n" + USE
     diags = check(load_source(src))
-    assert any("Bad" in d.message or "voice" in d.message for d in diags), [d.message for d in diags]
+    assert [d.message for d in diags if d.rule == "setting"] == ["Bad.voice: a settings field is `name: Annotated[T, S(\"setting.name\", env=\"UPPER_NAME\")] = literal`"], [(d.rule, d.message) for d in diags]
