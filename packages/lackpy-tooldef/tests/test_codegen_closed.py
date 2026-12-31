@@ -17,7 +17,7 @@ PATHS = {
     "record-default": ("default", f"class R(Record):\n    a: int = {BAD}\n@tool\ndef t() -> R:\n    return R(a=1)\n"),
     "param-default": ("default", f"@fn\ndef f(a: int = {BAD}) -> int:\n    return a\n@tool\ndef t() -> int:\n    return f(1)\n"),
     "store-default": ("store", f"x = store('x', int, default={BAD})\n@tool\ndef t() -> int:\n    return x.get()\n"),
-    "op-path": ("op-expr", f"@dev.op\ndef o(m: str) -> int:\n    return get('mgmt', f'/a/{{{BAD}}}')\n@tool\ndef t() -> int:\n    return o('a')\n"),
+    "op-path": ("op-expr", f"@dev.op\ndef o(m: str) -> int:\n    return get('mgmt', f\"/a/{{{BAD}}}\")\n@tool\ndef t() -> int:\n    return o('a')\n"),
     "op-option": ("op-expr", f"@dev.op\ndef o(m: str) -> int:\n    return get('mgmt', '/a', query={{'k': {BAD}}})\n@tool\ndef t() -> int:\n    return o('a')\n"),
     "op-dunder": ("op-expr", "@dev.op\ndef o(m: str) -> int:\n    return get('mgmt', '/a', query={'k': m.__class__})\n@tool\ndef t() -> int:\n    return o('a')\n"),
     "op-return-type": ("op-type", f"@dev.op\ndef o(m: str) -> {BAD}:\n    return get('mgmt', '/a')\n@tool\ndef t() -> int:\n    return o('a')\n"),
