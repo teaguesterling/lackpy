@@ -63,7 +63,7 @@ def test_split_into_20000_parts_gives_the_python_result(lin, tmp_path):
 
 
 SPLIT_SMALL, SPLIT_BIG = 5_000, 60_000         # with the start-up of the shell taken off, linear work gives 12 and quadratic work 144
-SPLIT_RATIO = 36                               # bash 3.2 and 4.3 gave 80 to 100 when the function kept its arguments
+SPLIT_RATIO = 36                               # when the function kept its arguments, bash 4.3 gave 44.7 and bash 3.2 gave 50.7; with them dropped, 19.5 and 18.8
 
 
 def split_seconds(cmd, n):
