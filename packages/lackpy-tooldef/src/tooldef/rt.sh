@@ -79,14 +79,12 @@ td_close() {                 # free the newest reader; TD_FD goes back to the re
   TD_FDS=${TD_FDS% *}; TD_FD=${TD_FDS##* }
   return 0
 }
-td_join() {                  # sep items... -> TD_R. The items go in an array with the separator between them, and are joined once (a string built by
-  # `s="$s$x"` in a loop copies the whole string each time). IFS is restored on each path.
-  td_js=$1; shift; td_ja=(); td_jn=0
-  for td_ji in "$@"; do
-    if [ $td_jn -gt 0 ]; then td_ja[${#td_ja[@]}]=$td_js; fi
-    td_ja[${#td_ja[@]}]=$td_ji; td_jn=1
-  done
-  td_jo=${IFS-$' \t\n'}; IFS=; TD_R="${td_ja[*]}"; IFS=$td_jo
+td_join() {                  # sep items... -> TD_R. One printf joins the items (a string built by `s="$s$x"` in a loop copies the whole string each time;
+  # a loop that fills an array is slow in zsh). The separator is the format of printf, with `\` and `%` doubled, so each item is followed by it; the last one is cut off.
+  # `[%]` and not `%`: zsh reads a bare `%` in a pattern as an anchor. IFS is not read.
+  TD_R=; td_js=$1; shift; [ $# -gt 0 ] || return 0
+  td_jf=${td_js//[\\]/\\\\}; td_jf=${td_jf//[%]/%%}
+  printf -v TD_R "%s$td_jf" "$@" || { TD_R=; return 1; }; TD_R=${TD_R%"$td_js"}
 }
 td_nous() { case $1 in *"$TD_US"*) tooldef_fail protocol "a string holds the field separator U+001F"; return 1 ;; esac; }       # 14.3.9
 td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8)
