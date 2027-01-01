@@ -150,6 +150,7 @@ td_split() {                 # text sep -> TD_L; split of the empty text is one 
   td_nous "$1$2" || return 1
   td_jr "$1$TD_US$2" '$s | split("\u001f") as $p | $p[0] | split($p[1]) | map(. + "\u001f") | join("") | (., "\u001f")' || return 1
   TD_O=$TD_R; TD_L=(); td_sk=0
+  set --                      # bash 3.2 and 4.3 copy the positional parameters at each call that a function makes, and $1 is the whole text: each td_get would cost time in step with the text
   td_open || return 1
   while td_get; do TD_L[$td_sk]=$TD_ITEM; td_sk=$((td_sk+1)); done
   td_close
