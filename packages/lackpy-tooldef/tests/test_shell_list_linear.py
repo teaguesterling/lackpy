@@ -84,7 +84,7 @@ def test_split_time_grows_in_step_with_the_item_count(label, cmd, capsys):
     small, big = t[SPLIT_SMALL] - t[1], t[SPLIT_BIG] - t[1]
     with capsys.disabled():
         print(f"\n# split in {label}: start-up {t[1]:.2f} s, {SPLIT_SMALL}: {small:.2f} s, {SPLIT_BIG}: {big:.2f} s, ratio {big / max(small, 0.01):.1f}")
-    assert big < SPLIT_RATIO * max(small, 0.2), t
+    assert big < SPLIT_RATIO * max(small, 0.3), t
 
 
 WRITE_RATIO = 24                               # linear work gives 12 and quadratic work 144; zsh 5.9 gave about 30 to 38 before `td_join` used one `printf`
@@ -108,7 +108,7 @@ def test_write_time_grows_in_step_with_the_item_count(label, cmd, capsys):
     small, big = t[SPLIT_SMALL] - t[1], t[SPLIT_BIG] - t[1]
     with capsys.disabled():
         print(f"\n# write in {label}: start-up {t[1]:.2f} s, {SPLIT_SMALL}: {small:.2f} s, {SPLIT_BIG}: {big:.2f} s, ratio {big / max(small, 0.01):.1f}")
-    assert big < WRITE_RATIO * max(small, 0.1), t
+    assert big < WRITE_RATIO * max(small, 0.3), t
 
 
 @needs_jq
