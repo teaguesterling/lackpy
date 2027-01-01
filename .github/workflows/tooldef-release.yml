@@ -1,0 +1,118 @@
+name: tooldef-release
+
+# Publishes lackpy-tooldef to PyPI on a tag `tooldef-v<version>` and on nothing else.
+# A separate file from ci.yml, whose `build` job starts on a `v*` tag: `tooldef-v1` does not match `v*`,
+# and a `v1` tag does not match `tooldef-v*`. A separate file from tooldef.yml, so that the trusted
+# publisher on PyPI names one workflow file that does only this.
+on:
+  push:
+    tags: ["tooldef-v*"]
+
+permissions: {}
+
+env:
+  EXPECTED_SKIPS: "0"
+  TYPESCRIPT_VERSION: "5.6.3"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+      - name: Install
+        run: pip install -e ./packages/lackpy-lang -e "./packages/lackpy-tooldef[dev]"
+      - name: Install the TypeScript compiler (test-only tool)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tsc" --no-audit --no-fund "typescript@${TYPESCRIPT_VERSION}"
+          echo "TOOLDEF_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc" >> "$GITHUB_ENV"
+      - name: Install the shell tools (test-only)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq zsh
+      - name: Run tests
+        env:
+          TOOLDEF_SHELLS: "host=bash;zsh=zsh"
+        run: pytest packages/lackpy-tooldef/tests -q -rs --junitxml="$RUNNER_TEMP/tooldef.xml"
+      - name: Fail on a skip, or on no test
+        run: |
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse(os.environ["RUNNER_TEMP"] + "/tooldef.xml").getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          skipped, tests = int(suite.get("skipped")), int(suite.get("tests"))
+          want = int(os.environ["EXPECTED_SKIPS"])
+          print(f"tests={tests} skipped={skipped} expected_skips={want}")
+          if tests == 0 or skipped != want:
+              raise SystemExit(f"{skipped} skipped, expected {want}: a test tool is missing")
+          PY
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tagged commit must be on main
+        run: |
+          set -eu
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "::error::the clone is shallow"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || { echo "::error::the tagged commit is not on main"; exit 1; }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag version must equal the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          with open("packages/lackpy-tooldef/pyproject.toml", "rb") as f:
+              version = tomllib.load(f)["project"]["version"]
+          tag = os.environ["TAG"]
+          print(f"tag={tag} pyproject={version}")
+          if tag != f"tooldef-v{version}":
+              raise SystemExit(f"tag {tag} is not tooldef-v{version}")
+          PY
+      - name: Build lackpy-tooldef only
+        run: |
+          pip install build twine
+          python -m build --outdir dist packages/lackpy-tooldef
+          twine check --strict dist/*
+          ls dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tooldef-dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tooldef-dist
+          path: dist/
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

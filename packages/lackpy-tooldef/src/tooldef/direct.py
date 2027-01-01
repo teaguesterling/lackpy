@@ -160,6 +160,10 @@ def run(tool, svc, adapters=None, settings=None, clock=None, sleep=None, stores=
             raise ToolFail("index", str(e))
         except (ZeroDivisionError, rt.RangeFail) as e:     # R79, R80: a value that an operation cannot take
             raise ToolFail("value", str(e))
+        except ValueError as e:
+            if not rt.empty_separator(e):       # R112: only split("") in the tool's own code
+                raise
+            raise ToolFail("value", str(e))
     finally:
         lang._CTX.reset(token)
     return {"value": out, "json": to_json(out), "flags": ctx.flags, "notes": ctx.notes}

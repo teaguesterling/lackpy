@@ -118,6 +118,7 @@ class Gen:
         self.o = []
         self.ind = "  "
         self.aux = []                                 # shell functions made while a body is written
+        self.efail = "return 1"                       # what the encoder writes after a helper that failed: the function returns; tooldef_main sets its own text
         self.decs = []                                # decode functions
         self.dec_ids = {}
         self.fn = None                                # the shell function being written
@@ -324,7 +325,7 @@ class Gen:
             self.w("fi")
             return v
         if k in ("str",):
-            self.w(f"td_jstr {self.sv(r)} || return 1; {v}=$TD_J")
+            self.w(f"td_jstr {self.sv(r)} || {self.efail}; {v}=$TD_J")
         elif k == "int":
             self.w(f"{v}={self.sv(r)}")
         elif k == "bool":
@@ -352,24 +353,22 @@ class Gen:
             lv = self.leaves(elem, r.base)
             if not lv:
                 raise Refuse("a list with no value")
-            i, n = self.new("_i"), self.new("_n")
-            self.w(f"{v}=[; {n}=${{#{lv[0][0]}[@]}}; {i}=0".replace("=[;", "=;") )
-            sep = self.new("_s")
-            self.w(f"{sep}=; {i}=0")
+            i, n, items = self.new("_i"), self.new("_n"), self.new("_a")
+            self.w(f"{n}=${{#{lv[0][0]}[@]}}; {i}=0; {items}=()")        # the items go in an array and are joined once (a string built in a loop is quadratic)
             self.w(f"while [ ${i} -lt ${n} ]; do")
             old = self.ind; self.ind += "  "
             er = Ref(elem, r.base, i)
             if k == "dict":
-                self.w(f"td_jstr {self.sv(self.field(er, 'key'))} || return 1; _jk=$TD_J")
+                self.w(f"td_jstr {self.sv(self.field(er, 'key'))} || {self.efail}; _jk=$TD_J")
                 e = self.enc(self.field(er, "value"), body)
-                self.w(f'{v}="${v}${sep}${{_jk}}:${e}"')
+                self.w(f'{items}[${i}]="${{_jk}}:${e}"')
             else:
                 e = self.enc(er, body)
-                self.w(f'{v}="${v}${sep}${e}"')
-            self.w(f"{sep}=,; {i}=$(({i}+1))")
+                self.w(f'{items}[${i}]=${e}')
+            self.w(f"{i}=$(({i}+1))")
             self.ind = old
             self.w("done")
-            self.w(f'{v}="{"[" if k == "list" else "{"}${v}{"]" if k == "list" else "}"}"')
+            self.w(f'td_join , "${{{items}[@]}}"; {v}="{"[" if k == "list" else "{"}${{TD_R}}{"]" if k == "list" else "}"}"')
         else:
             raise Refuse(f"cannot encode {ty}")
         return v
@@ -427,20 +426,26 @@ class Gen:
                 f'(if [.. | (strings, (objects | keys[]))] | any(contains("\\u001f")) then error("a string holds the field separator U+001F") else . end) | '
                 f'{un} | {self.jq_dec(ty)} as $v | ["ok", {", ".join(e for _s, _k, _p, e in lv) or "empty"}]) '
                 f'catch ["err", ((if type == "string" then . else tojson end) | clean)] | .[] | (., "\\u001f")')
+        # name() runs the jq step, opens the reader, runs name_r and closes the reader, so no return of name_r leaves a descriptor open
         L = [f'{name}() {{   # decode TD_BODY as {ty[0]}; TD_WHERE names the path',
              f'  TD_O=$(printf \'%s\' "$TD_BODY" | jq -sj --arg w "$TD_WHERE" "$TD_CLEAN"{sq(prog)} 2>/dev/null) || {{ tooldef_fail protocol "$TD_WHERE: the reply is not JSON"; return 1; }}',
-             '  td_next; if [ "$TD_ITEM" != ok ]; then td_next;' + (' case $TD_ITEM in "$TD_VAL"*) td_hard value "${TD_ITEM#"$TD_VAL"}"; return 1 ;; esac;' if self.caller else '')
+             '  td_open || return 1',
+             f'  {name}_r; td_rc=$?; td_close; return $td_rc',
+             '}',
+             f'{name}_r() {{',
+             '  td_get; if [ "$TD_ITEM" != ok ]; then td_get;' + (' case $TD_ITEM in "$TD_VAL"*) td_hard value "${TD_ITEM#"$TD_VAL"}"; return 1 ;; esac;' if self.caller else '')
              + ' tooldef_fail protocol "$TD_ITEM"; return 1; fi']
+        END = '{ td_hard value "a decoded reply ended early"; return 1; }'          # every item ends in U+001F, so a read that finds none is a fault (14.3.22)
         for s, kd, pr, _e in lv:
             nm = base + s
             chk = {"int": 'td_isint "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad int"; return 1; }',
                    "bool": 'td_isbool "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad bool"; return 1; }',
                    "flag": 'td_isbool "$TD_ITEM" || { tooldef_fail protocol "$TD_WHERE: bad flag"; return 1; }'}.get(pr, ":")
             if kd == "s":
-                L.append(f'  td_next; {chk}; {nm}=$TD_ITEM')
+                L.append(f'  td_get || {END}; {chk}; {nm}=$TD_ITEM')
             else:
-                L.append(f'  td_next; td_isint "$TD_ITEM" || {{ tooldef_fail protocol "$TD_WHERE: bad count"; return 1; }}; td_c=$TD_ITEM; {nm}=(); td_k=0')
-                L.append(f'  while [ $td_k -lt $td_c ]; do td_next; {chk}; {nm}[$td_k]=$TD_ITEM; td_k=$((td_k+1)); done')
+                L.append(f'  td_get || {END}; td_isint "$TD_ITEM" || {{ tooldef_fail protocol "$TD_WHERE: bad count"; return 1; }}; td_c=$TD_ITEM; {nm}=(); td_k=0')
+                L.append(f'  while [ $td_k -lt $td_c ]; do td_get || {END}; {chk}; {nm}[$td_k]=$TD_ITEM; td_k=$((td_k+1)); done')
         L.append("  return 0\n}")
         self.decs.append("\n".join(L))
         return name
@@ -1111,9 +1116,8 @@ class Gen:
                 self.w(f"td_split {self.sv(recv)} {self.sv(args[0])} || return 1; {t.base}=(\"${{TD_L[@]}}\")")
                 return t
             if m == "join" and len(args) == 1 and args[0].ty == ("list", ("str",)):
-                t, i = self.tmp(("str",)), self.new("_i")
-                self.w(f"{t.base}=; {i}=0")
-                self.w(f'while [ ${i} -lt ${{#{args[0].base}[@]}} ]; do if [ ${i} -gt 0 ]; then {t.base}="${t.base}"{self.sv(recv)}; fi; {t.base}="${t.base}${{{args[0].base}[${i}]}}"; {i}=$(({i}+1)); done')
+                t = self.tmp(("str",))
+                self.w(f'td_join {self.sv(recv)} "${{{args[0].base}[@]}}"; {t.base}=$TD_R')
                 return t
         raise Refuse(f"the method {m}")
 
@@ -1524,9 +1528,11 @@ def _generate(t):
         outp = ['  td_flags_json || { td_fail_json; printf \'%s\\n\' "$TD_J" >&2; return 2; }; printf \'%s\\n\' "$TD_J" >&2']
     else:
         g.fn = tsn
-        e = g.enc(Ref(rt, tsn + "____ret"), False) if rt != ("none",) else None
         # the encoder runs in tooldef_main, not in a function: a failed helper there ends the run with the fail JSON, status 2
-        enc_lines = "\n".join(g.o).replace(" || return 1", " || { td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }")
+        g.efail = "{ td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }"
+        e = g.enc(Ref(rt, tsn + "____ret"), False) if rt != ("none",) else None
+        g.efail = "return 1"
+        enc_lines = "\n".join(g.o)
         jv = "${" + e + "}" if e else "null"
         outp = [enc_lines, "  td_flags_json || { td_fail_json; printf '%s\\n' \"$TD_J\" >&2; return 2; }; printf '%s\\n' \"{\\\"json\\\":" + jv + ",${TD_J#\\{}\""]
     exits = "\n".join(f"    {sq(k)}) TD_EX=$((TD_EX > {int(v)} ? TD_EX : {int(v)})) ;;" for k, v in g.exitmap.items())

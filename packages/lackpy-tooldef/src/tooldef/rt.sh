@@ -48,9 +48,43 @@ td_need_jq() {
 }
 
 # ---- reading the items jq prints: each ends in U+001F -------------------------------------------------
-td_next() {                  # the next item of TD_O -> TD_ITEM. read stops at the first U+001F; the "${TD_O%%...*}" and "${TD_O#*...}" forms are quadratic on a 1 MB item
-  IFS= read -r -d "$TD_US" TD_ITEM <<< "$TD_O" || TD_ITEM=$TD_O      # no U+001F left: the rest is the item (the here-string adds a newline to what read gives)
-  TD_O=${TD_O:$((${#TD_ITEM}+1))}
+# A list reader: td_open puts TD_O on a free descriptor (3 to 6, 8 or 9), td_get reads one item from it, td_close frees it. Each read is linear in
+# the item (a read that cut the rest of TD_O each time cost the length of the whole list). The descriptor number is a literal in each exec (no eval, and bash 3.2 has no {fd}), and one
+# digit, because zsh 5.9 reads "exec 61<<<x" as the command 61. Descriptor 7 belongs to the stream reader. A descriptor that is already open (the
+# caller's, or the reader of an open list) is skipped; td_close frees the newest one that td_open took.
+TD_FD=; TD_FDS=
+td_open() {                  # TD_O -> a reader on a free descriptor in TD_FD; TD_O is emptied
+  TD_FD=
+  for td_of in 3 4 5 6 8 9; do
+    if ! { true <&"$td_of"; } 2>/dev/null; then TD_FD=$td_of; break; fi
+  done
+  case $TD_FD in
+    3) exec 3<<<"$TD_O" ;; 4) exec 4<<<"$TD_O" ;; 5) exec 5<<<"$TD_O" ;; 6) exec 6<<<"$TD_O" ;; 8) exec 8<<<"$TD_O" ;; 9) exec 9<<<"$TD_O" ;;
+    *) TD_O=; TD_FD=${TD_FDS##* }; td_hard value "no free descriptor for a list"; return 1 ;;      # the open lists stay as they were
+  esac
+  if [ $? -ne 0 ]; then TD_O=; TD_FD=${TD_FDS##* }; td_hard value "cannot open a list reader"; return 1; fi         # exec failed (no room for the here-string)
+  TD_O=; TD_FDS="$TD_FDS $TD_FD"
+}
+td_get() {                   # the next item -> TD_ITEM. Fails only when nothing was left. A last item with no separator is the rest of the text.
+  TD_ITEM=
+  IFS= read -r -d "$TD_US" TD_ITEM <&"$TD_FD" && return 0
+  TD_ITEM=${TD_ITEM%$'\n'}                  # the here-string adds a newline to what read gives at the end
+  [ -n "$TD_ITEM" ]
+}
+td_close() {                 # free the newest reader; TD_FD goes back to the reader below it
+  td_of=${TD_FDS##* }
+  case $td_of in
+    3) exec 3<&- ;; 4) exec 4<&- ;; 5) exec 5<&- ;; 6) exec 6<&- ;; 8) exec 8<&- ;; 9) exec 9<&- ;;
+  esac
+  TD_FDS=${TD_FDS% *}; TD_FD=${TD_FDS##* }
+  return 0
+}
+td_join() {                  # sep items... -> TD_R. One printf joins the items (a string built by `s="$s$x"` in a loop copies the whole string each time;
+  # a loop that fills an array is slow in zsh). The separator is the format of printf, with `\` and `%` doubled, so each item is followed by it; the last one is cut off.
+  # `[%]` and not `%`: zsh reads a bare `%` in a pattern as an anchor. IFS is not read. printf cannot fail here: the variable name is fixed, and a read-only TD_R stops the shell at the first `TD_R=`.
+  TD_R=; td_js=$1; shift; [ $# -gt 0 ] || return 0
+  td_jf=${td_js//[\\]/\\\\}; td_jf=${td_jf//[%]/%%}
+  printf -v TD_R "%s$td_jf" "$@"; TD_R=${TD_R%"$td_js"}
 }
 td_nous() { case $1 in *"$TD_US"*) tooldef_fail protocol "a string holds the field separator U+001F"; return 1 ;; esac; }       # 14.3.9
 td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8)
@@ -70,7 +104,7 @@ td_jx() {                    # text jq-options... program -> TD_R. The text goes
   if [ "${TD_R: -2}" != "${TD_US}K" ]; then TD_R=; td_hard value "a jq call failed or gave no end mark"; return 1; fi
   TD_R=${TD_R%"$TD_US"K}
 }
-td_jr() {                    # text jq-options... program -> TD_R: as td_jx, with the text as $s. jq 1.7.0 reads raw standard input in blocks and breaks a multibyte
+td_jr() {                    # text jq-options... program -> TD_R: as td_jx, with the text as $s. jq 1.7.0 and 1.7.1 read raw standard input (-R) in blocks and break a multibyte
   td_jx "$1" -nj --rawfile s /dev/stdin "${@:2}"        # character at a block edge (U+FFFD), so the raw text is read by --rawfile
 }
 td_clean() {                 # text -> TD_R: cut to 500 code points and cleaned (a trailing newline is kept)
@@ -89,7 +123,15 @@ td_cause() {                 # head-rest default -> TD_R: the text after the kin
   td_clean "$local_c"
 }
 td_isbool() { case $1 in 0|1) return 0 ;; esac; return 1; }
-td_jstr() { td_jr "$1" '$s | tojson | (., "\u001f")' || { TD_J=; return 1; }; TD_J=$TD_R; }
+# Text of only these printable ASCII characters (no double quote, no backslash), each written out here because a range depends on the locale, is its own
+# JSON string with no jq. The empty text is plain too (its string is ""). Any other text goes through jq. One jq process for each string was most of the time of a long list.
+TD_PLAIN=$'] !#$%&\'()*+,./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~-'
+td_jstr() {
+  case $1 in
+    *[!$TD_PLAIN]*) td_jr "$1" '$s | tojson | (., "\u001f")' || { TD_J=; return 1; }; TD_J=$TD_R ;;
+    *) TD_J="\"$1\"" ;;
+  esac
+}
 td_q() {                     # percent-encode as Python quote(safe=""): jq 1.6 leaves ! * ' ( ) bare, jq 1.7 and later encode them
   td_jr "$1" '$s | @uri|gsub("!";"%21")|gsub("\\*";"%2A")|gsub("\u0027";"%27")|gsub("\\(";"%28")|gsub("\\)";"%29") | (., "\u001f")' || { TD_Q=; return 1; }
   TD_Q=$TD_R
@@ -101,11 +143,15 @@ td_strip() {                 # text -> TD_R: without the white space at both end
     (first(range(0; $n) | select(keep)) // $n) as $a | (first(range($n - 1; $a - 1; -1) | select(keep)) // ($a - 1)) as $b | $c[$a:$b + 1] | implode | (., "\u001f")'
 }
 td_split() {                 # text sep -> TD_L; split of the empty text is one empty item, as in Python. Text and separator go in on stdin, joined by U+001F.
+  if [ -z "$2" ]; then td_hard value "empty separator"; return 1; fi         # Python raises ValueError for a split on the empty separator (R112)
   if [ -z "$1" ]; then TD_L=(""); return 0; fi
   td_nous "$1$2" || return 1
   td_jr "$1$TD_US$2" '$s | split("\u001f") as $p | $p[0] | split($p[1]) | map(. + "\u001f") | join("") | (., "\u001f")' || return 1
-  TD_O=$TD_R; TD_L=(); local_n=0
-  while [ -n "$TD_O" ]; do td_next; TD_L[$local_n]=$TD_ITEM; local_n=$((local_n+1)); done
+  TD_O=$TD_R; TD_L=(); td_sk=0
+  set --                      # bash 3.2 and 4.3 copy the positional parameters at each call that a function makes, and $1 is the whole text: each td_get would cost time in step with the text
+  td_open || return 1
+  while td_get; do TD_L[$td_sk]=$TD_ITEM; td_sk=$((td_sk+1)); done
+  td_close
 }
 td_pad() {                   # text width -> TD_R; the text goes in on stdin, the width is a number in the safe range
   td_jr "$1" --arg w "$2" '$s as $t | (if ($t|startswith("-")) then "-" + ($t[1:] | ("0" * (($w|tonumber) - 1 - length)) + .) else ("0" * (($w|tonumber) - ($t|length))) + $t end) | (., "\u001f")'
@@ -303,16 +349,17 @@ tooldef_store_append() {     # name per json
 
 # ---- output ---------------------------------------------------------------------------------------------
 td_flags_json() {            # -> TD_J: {"flags": [...], "notes": [...]}. One stream on stdin: the number of flags, each kind and message, then each note; each ends in U+001F.
-  local_i=0; local_s=${#TD_FK[@]}$TD_US
+  local_i=0; local_a=(${#TD_FK[@]})
   while [ $local_i -lt ${#TD_FK[@]} ]; do
     td_nous "${TD_FK[$local_i]}${TD_FM[$local_i]}" || return 1
-    local_s=$local_s${TD_FK[$local_i]}$TD_US${TD_FM[$local_i]}$TD_US; local_i=$((local_i+1))
+    local_a[${#local_a[@]}]=${TD_FK[$local_i]}; local_a[${#local_a[@]}]=${TD_FM[$local_i]}; local_i=$((local_i+1))
   done
   local_i=0
   while [ $local_i -lt ${#TD_NOTES[@]} ]; do
     td_nous "${TD_NOTES[$local_i]}" || return 1
-    local_s=$local_s${TD_NOTES[$local_i]}$TD_US; local_i=$((local_i+1))
+    local_a[${#local_a[@]}]=${TD_NOTES[$local_i]}; local_i=$((local_i+1))
   done
+  td_join "$TD_US" "${local_a[@]}"; local_s=$TD_R$TD_US          # each item ends in U+001F
   td_jr "$local_s" '$s | split("\u001f") as $p | ($p[0] | tonumber) as $n
     | {flags: [range(0; $n) | {kind: $p[1 + 2 * .], message: $p[2 + 2 * .]}], notes: $p[1 + 2 * $n : ($p | length) - 1]} | tojson | (., "\u001f")' || return 1
   TD_J=$TD_R

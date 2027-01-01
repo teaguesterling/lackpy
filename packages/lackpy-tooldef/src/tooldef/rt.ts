@@ -378,7 +378,7 @@ export const startswith = (s: string, p: string): boolean => s.startsWith(p);
 export const endswith = (s: string, p: string): boolean => s.endsWith(p);
 export function split(s: string, sep?: string | null): string[] {
   if (sep === undefined || sep === null) return strip(s) === "" ? [] : strip(s).split(WS_RUN);
-  if (sep === "") throw new RangeError("empty separator");
+  if (sep === "") throw new PyValueError("empty separator");
   return s.split(sep);
 }
 export const join = (sep: string, xs: string[]): string => xs.join(sep);

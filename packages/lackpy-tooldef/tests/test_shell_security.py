@@ -192,6 +192,17 @@ def strip(text):
     return "\n".join(re.sub(r"\s#.*$", "", l) for l in text.splitlines() if not l.lstrip().startswith("#"))
 
 
+TD_JOIN_PRINTF = '-v TD_R "%s$td_jf" "$@"'
+
+
+def printf_v_violations(code):
+    """`printf -v NAME` assigns to a variable by name, and a name with an array subscript can run a command, so no name may come from data. The only
+    `printf` with a `-v` option (in any spelling: `-v NAME`, `-vNAME`, `-v "$1"`, several spaces) is the one line of td_join with the literal name TD_R, once."""
+    found = [seg.strip() for seg in re.findall(r"\bprintf\b([^;\n|&]*)", code) if re.search(r"\s-[A-Za-z]*v", " " + seg)]
+    bad = [f for f in found if f != TD_JOIN_PRINTF]
+    return bad + (["td_join line more than once"] if found.count(TD_JOIN_PRINTF) > 1 else [])
+
+
 def test_no_generated_file_uses_eval_namerefs_or_associative_arrays():
     rows = [r for r in coverage(irs(None)) if r[3]]
     assert len(rows) >= 15
@@ -200,7 +211,7 @@ def test_no_generated_file_uses_eval_namerefs_or_associative_arrays():
         assert not re.search(r"\beval\b", code), name
         assert not re.search(r"\b(local|declare|typeset)\s+-[a-zA-Z]*[nA]", code), name
         assert "${!" not in code, name                                           # no indirect expansion
-        assert " -v " not in code or "printf -v" not in code, name
+        assert not printf_v_violations(code), (name, printf_v_violations(code))
 
 
 @pytest.mark.skipif(not shutil.which("shellcheck"), reason="shellcheck is not installed")

@@ -380,7 +380,7 @@ export function split(s, sep) {
     if (sep === undefined || sep === null)
         return strip(s) === "" ? [] : strip(s).split(WS_RUN);
     if (sep === "")
-        throw new RangeError("empty separator");
+        throw new PyValueError("empty separator");
     return s.split(sep);
 }
 export const join = (sep, xs) => xs.join(sep);

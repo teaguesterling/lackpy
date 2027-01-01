@@ -1,8 +1,11 @@
 # lackpy-tooldef
 
-**Unpublished.** This package has no release and no PyPI upload. Its metadata carries `Private :: Do Not Upload`, and the
-repository has no release workflow for it. A release waits for a second target and a second service that is not the
-device service used in the examples here.
+## Status
+
+**Alpha (`0.1.0a1`).** The language can change between releases, and a change can break a tool file. What is built: the parse and
+check front end, the IR, `describe`, and three targets: Python (standard library only), TypeScript (no dependency) and shell
+(bash 3.2 or later, zsh 5.9, with `jq`). Every target replays the recorded examples in `tests/examples/` and must give the recorded
+result. What is not built: a regular-expression form, a store kind other than `store(...)`, and a lock that holds across hosts.
 
 `tooldef` is a restricted Python language for defining a tool once. A tool file declares a service, its ops, records and
 tools. The front end reads the file with `ast`, never imports or runs it, and checks it with
@@ -219,6 +222,13 @@ file is self-contained (the runtime `rt.sh` is pasted into it), runs under bash 
 TOOLDEF_SETTINGS='{"load.timeout": 60}' ./load.sh '{"model": "m"}'
 ./fits.sh --check [--install]                     # names each requirement (jq, curl, the shell), the install command, installs only with --install
 ```
+
+A host passes exactly one argument, the parameters as JSON, and never forwards words from a model. `--check --install` needs
+`TOOLDEF_ALLOW_INSTALL=1`: it installs a missing program only when that variable is set, and otherwise prints the command and does not run it.
+A request address over about 128 KB fails with kind `unreachable` in the shell target (the kernel refuses one argument that long). A text value over 128 KB is handled.
+
+Long lists: the time grows a little faster than the item count in bash 3.2, bash 4.3 and zsh. A list of 60,000 items takes some seconds.
+Each string that is not plain ASCII starts one `jq`. That costs a few milliseconds with `jq` 1.7 and about 50 ms with `jq` 1.6, so a list of thousands of such strings takes minutes with `jq` 1.6.
 
 Output. A whole-answer tool prints one line on stdout, `{"json": <answer>, "flags": [...], "notes": [...]}`. A stream tool prints one JSON
 line for each item on stdout, and the flags and notes as one JSON line on stderr at the end. A failure prints `{"fail": {kind, message,

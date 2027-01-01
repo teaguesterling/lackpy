@@ -27,6 +27,12 @@ class RangeFail(Exception):
     """An int result beyond 2**53 - 1 (R80, R88). run() turns it into a ToolFail of kind `value`; attempt() does not catch it."""
 
 
+def empty_separator(e):
+    """True for the error of `text.split("")` in the tool's own code (R112): a plain ValueError with Python's text for it. A subclass (CheckFailed,
+    JSONDecodeError) and any other ValueError are not it."""
+    return type(e) is ValueError and e.args == ("empty separator",)
+
+
 class StoreError(Exception):
     """Raised by a store binding. `tooldef_kind` becomes the kind of the ToolFail (store, sealed, conflict, offline)."""
     def __init__(self, kind, message=""):
