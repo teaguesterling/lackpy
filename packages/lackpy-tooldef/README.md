@@ -227,6 +227,9 @@ A host passes exactly one argument, the parameters as JSON, and never forwards w
 `TOOLDEF_ALLOW_INSTALL=1`: it installs a missing program only when that variable is set, and otherwise prints the command and does not run it.
 A request address over about 128 KB fails with kind `unreachable` in the shell target (the kernel refuses one argument that long). A text value over 128 KB is handled.
 
+Long lists: the time grows a little faster than the item count in bash 3.2, bash 4.3 and zsh. A list of 60,000 items takes some seconds.
+Each string that is not plain ASCII starts one `jq`. That costs a few milliseconds with `jq` 1.7 and about 50 ms with `jq` 1.6, so a list of thousands of such strings takes minutes with `jq` 1.6.
+
 Output. A whole-answer tool prints one line on stdout, `{"json": <answer>, "flags": [...], "notes": [...]}`. A stream tool prints one JSON
 line for each item on stdout, and the flags and notes as one JSON line on stderr at the end. A failure prints `{"fail": {kind, message,
 status?}}` on stderr and exits 2; a flag with an `exit` code gives that exit code (the largest wins).
