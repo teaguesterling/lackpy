@@ -87,6 +87,30 @@ def test_split_time_grows_in_step_with_the_item_count(label, cmd, capsys):
     assert big < SPLIT_RATIO * max(small, 0.2), t
 
 
+WRITE_RATIO = 24                               # linear work gives 12 and quadratic work 144; zsh 5.9 gave about 30 to 38 before `td_join` used one `printf`
+
+
+def write_seconds(cmd, n):
+    """Writing a list as the generated code does: n calls of td_jstr, each item put in an array, then one td_join."""
+    prelude = 'emulate -R ksh; ' if cmd.rsplit(None, 1)[-1].endswith("zsh") else ""
+    script = (f'{prelude}. "{RT_SH}"; a=(); i=0; while [ $i -lt {n} ]; do td_jstr "p$i" || exit 3; a[${{#a[@]}}]=$TD_J; i=$((i+1)); done; '
+              f'td_join , "${{a[@]}}"; [ "${{#a[@]}}" = {n} ] && [ "${{#TD_R}}" -gt {n} ] || exit 4')
+    t = time.perf_counter()
+    done = subprocess.run([*shlex.split(cmd), "-c", script], capture_output=True, text=True, timeout=3000)
+    assert done.returncode == 0, (done.returncode, done.stderr[:200])
+    return time.perf_counter() - t
+
+
+@needs_jq
+@pytest.mark.parametrize("label,cmd", SHELLS, ids=[s[0] for s in SHELLS])
+def test_write_time_grows_in_step_with_the_item_count(label, cmd, capsys):
+    t = {n: write_seconds(cmd, n) for n in (1, SPLIT_SMALL, SPLIT_BIG)}            # the run with one item is the start-up of the shell
+    small, big = t[SPLIT_SMALL] - t[1], t[SPLIT_BIG] - t[1]
+    with capsys.disabled():
+        print(f"\n# write in {label}: start-up {t[1]:.2f} s, {SPLIT_SMALL}: {small:.2f} s, {SPLIT_BIG}: {big:.2f} s, ratio {big / max(small, 0.01):.1f}")
+    assert big < WRITE_RATIO * max(small, 0.1), t
+
+
 @needs_jq
 def test_decoder_time_grows_in_step_with_the_item_count(lin, tmp_path, capsys):
     t = {}

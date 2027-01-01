@@ -35,6 +35,9 @@ def test_jstr_equals_tojson(tmp_path, label, cmd):
 
 
 CASES = [(",", []), (",", ["a"]), (",", ["", ""]), (", ", ["a", "b", "c"]), ("&&", ["x", "", "y"]), ("*", ["a b", "c\nd"]), ("\\", ["p", "q"]), ("--", ["only"])]
+SEPS = [",", "\x1f", "%", "\\", "%s", "\\n", "\u00e9", "*", "", "a\\%b", "\n", "'"]               # the separator goes into a printf format in td_join
+LISTS = [[], ["a"], ["", ""], ["a", "b"], ["", "a%b", "\\", "x\ny", "'", "%s", "\u00e9", "*", "%"]]
+CASES += [(sep, items) for sep in SEPS for items in LISTS]
 
 
 @needs_jq
