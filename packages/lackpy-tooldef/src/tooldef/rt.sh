@@ -81,10 +81,10 @@ td_close() {                 # free the newest reader; TD_FD goes back to the re
 }
 td_join() {                  # sep items... -> TD_R. One printf joins the items (a string built by `s="$s$x"` in a loop copies the whole string each time;
   # a loop that fills an array is slow in zsh). The separator is the format of printf, with `\` and `%` doubled, so each item is followed by it; the last one is cut off.
-  # `[%]` and not `%`: zsh reads a bare `%` in a pattern as an anchor. IFS is not read.
+  # `[%]` and not `%`: zsh reads a bare `%` in a pattern as an anchor. IFS is not read. printf cannot fail here: the variable name is fixed, and a read-only TD_R stops the shell at the first `TD_R=`.
   TD_R=; td_js=$1; shift; [ $# -gt 0 ] || return 0
   td_jf=${td_js//[\\]/\\\\}; td_jf=${td_jf//[%]/%%}
-  printf -v TD_R "%s$td_jf" "$@" || { TD_R=; return 1; }; TD_R=${TD_R%"$td_js"}
+  printf -v TD_R "%s$td_jf" "$@"; TD_R=${TD_R%"$td_js"}
 }
 td_nous() { case $1 in *"$TD_US"*) tooldef_fail protocol "a string holds the field separator U+001F"; return 1 ;; esac; }       # 14.3.9
 td_isint() {                 # optional - then digits, at most 2**53 - 1 (14.3.8)
